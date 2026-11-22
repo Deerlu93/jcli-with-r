@@ -12,7 +12,7 @@ j-cli --json session create --kernel python3 --path analysis.ipynb
 
 ## 阅读和编辑
 
-已有 notebook 可用 `j-cli convert ipynb-to-py analysis.ipynb` 生成配对脚本。新分析可创建以下 analysis.py：
+已有 notebook 可用 `j-cli convert ipynb-to-py analysis.ipynb analysis.py` 生成配对脚本。新分析可创建以下 analysis.py：
 
 ```python
 # %%

@@ -38,6 +38,8 @@ def _write_temporary_notebook(notebook, target: Path) -> Path:
 def _atomic_replace_notebook(
     notebook, target: Path, *, expected_fingerprint: str
 ) -> None:
+    # Replace the file reached by a symlink, preserving the caller's link.
+    target = target.resolve(strict=True)
     temporary_path = _write_temporary_notebook(notebook, target)
     try:
         if notebook_fingerprint(target) != expected_fingerprint:
