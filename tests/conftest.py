@@ -10,6 +10,10 @@ import time
 import pytest
 
 
+def pytest_addoption(parser):
+    parser.addoption("--require-ir", action="store_true", help="Fail instead of skipping if IRkernel is missing")
+
+
 @pytest.fixture(autouse=True)
 def isolated_user_config(tmp_path, monkeypatch):
     """Keep tests from reading or writing real user configuration."""
@@ -71,7 +75,7 @@ def jupyter_server(tmp_path_factory):
         "JUPYTER_DATA_DIR": str(base / "data"),
         "JUPYTER_RUNTIME_DIR": str(base / "runtime"),
         "JUPYTER_CONFIG_DIR": str(base / "config"),
-        "JUPYTER_PATH": "",
+        "JUPYTER_PATH": os.environ.get("JUPYTER_PATH", ""),
         "no_proxy": "127.0.0.1,localhost",
         "NO_PROXY": "127.0.0.1,localhost",
     }

@@ -14,6 +14,35 @@ def _jsonl_events(output: str) -> list[dict]:
     return [json.loads(line) for line in output.splitlines() if line.strip()]
 
 
+def test_writeback_preserves_symlink_and_return_path(tmp_path):
+    from jupyter_jcli.notebook_writer import write_outputs_to_notebook
+
+    target_dir = tmp_path / "notebooks"
+    target_dir.mkdir()
+    target = target_dir / "analysis.ipynb"
+    nbformat.write(
+        nbformat.v4.new_notebook(cells=[nbformat.v4.new_code_cell("print(42)")]),
+        target,
+    )
+    target.chmod(0o640)
+    link = tmp_path / "analysis.ipynb"
+    link.symlink_to("notebooks/analysis.ipynb")
+
+    result = write_outputs_to_notebook(str(link), [{
+        "cell_index": 0,
+        "raw_outputs": [{"output_type": "stream", "name": "stdout", "text": "42\n"}],
+        "execution_count": 1,
+    }])
+
+    assert result == str(link)
+    assert link.is_symlink() and str(link.readlink()) == "notebooks/analysis.ipynb"
+    updated = nbformat.read(target, as_version=4)
+    assert updated.cells[0].outputs[0].text == "42\n"
+    assert updated.cells[0].execution_count == 1
+    assert target.stat().st_mode & 0o777 == 0o640
+    assert nbformat.read(link, as_version=4) == updated
+
+
 class TestPyPercentWriteback:
     """Test that exec --file on .py writes outputs to paired .ipynb."""
 
@@ -163,12 +192,15 @@ class TestPyPercentWriteback:
             write_outputs_to_notebook as real_writeback,
         )
 
-        def _recording_writeback(path, cell_results):
+        def _recording_writeback(path, cell_results, **kwargs):
+            from jupyter_jcli.notebook_writer import notebook_fingerprint
+
+            assert kwargs["expected_fingerprint"] == notebook_fingerprint(path)
             writeback_sizes.append(len(cell_results))
-            return real_writeback(path, cell_results)
+            return real_writeback(path, cell_results, **kwargs)
 
         with patch(
-            "jupyter_jcli.commands.exec_cmd.write_outputs_to_notebook",
+            "jupyter_jcli.file_execution.write_outputs_to_notebook",
             side_effect=_recording_writeback,
         ):
             result = runner.invoke(
@@ -271,16 +303,16 @@ class TestPyPercentWriteback:
         nb_path = tmp_path / "missing_target.ipynb"
         nbformat.write(nb, nb_path)
 
-        def _delete_then_write(path, cell_results):
+        def _delete_then_write(path, cell_results, **kwargs):
             nb_path.unlink()
             from jupyter_jcli.notebook_writer import (
                 write_outputs_to_notebook as real_writeback,
             )
 
-            return real_writeback(path, cell_results)
+            return real_writeback(path, cell_results, **kwargs)
 
         with patch(
-            "jupyter_jcli.commands.exec_cmd.write_outputs_to_notebook",
+            "jupyter_jcli.file_execution.write_outputs_to_notebook",
             side_effect=_delete_then_write,
         ):
             result = runner.invoke(
@@ -321,7 +353,7 @@ class TestPyPercentWriteback:
                 side_effect=ValueError("invalid output"),
             ),
             patch(
-                "jupyter_jcli.commands.exec_cmd.write_outputs_to_notebook"
+                "jupyter_jcli.file_execution.write_outputs_to_notebook"
             ) as writeback,
         ):
             result = runner.invoke(
@@ -455,3 +487,51 @@ class TestIpynbWriteback:
             if o.get("output_type") in ("display_data", "execute_result")
         )
         assert has_image
+
+    def test_external_mutation_during_real_execution_blocks_writeback(
+        self, live_session, mock_kernel_connection, tmp_path
+    ):
+        notebook = nbformat.v4.new_notebook(
+            cells=[nbformat.v4.new_code_cell("40 + 2", id="stable-cell")],
+            metadata={"kernelspec": {"name": "python3", "display_name": "Python 3"}},
+        )
+        path = tmp_path / "concurrent.ipynb"
+        nbformat.write(notebook, path)
+
+        from jupyter_jcli.kernel import execute_with_timeout as real_execute
+
+        mutated = False
+
+        def execute_then_mutate(kernel, code, timeout, **kwargs):
+            nonlocal mutated
+            result = real_execute(kernel, code, timeout, **kwargs)
+            if code == "40 + 2" and not mutated:
+                external = nbformat.read(path, as_version=4)
+                external.metadata["external_edit"] = "during execution"
+                nbformat.write(external, path)
+                mutated = True
+            return result
+
+        with patch(
+            "jupyter_jcli.kernel.execute_with_timeout", side_effect=execute_then_mutate
+        ):
+            result = CliRunner().invoke(
+                main,
+                [
+                    "-s",
+                    live_session["url"],
+                    "-t",
+                    live_session["token"],
+                    "exec",
+                    live_session["session_id"],
+                    "--file",
+                    str(path),
+                ],
+            )
+
+        assert mutated is True
+        assert result.exit_code == 1
+        assert "Notebook changed during execution" in result.output
+        preserved = nbformat.read(path, as_version=4)
+        assert preserved.metadata["external_edit"] == "during execution"
+        assert preserved.cells[0].outputs == []

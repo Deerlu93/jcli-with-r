@@ -1,0 +1,177 @@
+{
+  "deferred_clear": [
+    {
+      "header": {
+        "msg_type": "stream"
+      },
+      "parent_header": {
+        "msg_id": "owned"
+      },
+      "content": {
+        "name": "stdout",
+        "text": "old"
+      }
+    },
+    {
+      "header": {
+        "msg_type": "clear_output"
+      },
+      "parent_header": {
+        "msg_id": "owned"
+      },
+      "content": {
+        "wait": true
+      }
+    },
+    {
+      "header": {
+        "msg_type": "stream"
+      },
+      "parent_header": {
+        "msg_id": "owned"
+      },
+      "content": {
+        "name": "stderr",
+        "text": "new"
+      }
+    }
+  ],
+  "trailing_clear": [
+    {
+      "header": {
+        "msg_type": "stream"
+      },
+      "parent_header": {
+        "msg_id": "owned"
+      },
+      "content": {
+        "name": "stdout",
+        "text": "keep"
+      }
+    },
+    {
+      "header": {
+        "msg_type": "clear_output"
+      },
+      "parent_header": {
+        "msg_id": "owned"
+      },
+      "content": {
+        "wait": true
+      }
+    }
+  ],
+  "immediate_clear": [
+    {
+      "header": {
+        "msg_type": "stream"
+      },
+      "parent_header": {
+        "msg_id": "owned"
+      },
+      "content": {
+        "name": "stdout",
+        "text": "old"
+      }
+    },
+    {
+      "header": {
+        "msg_type": "clear_output"
+      },
+      "parent_header": {
+        "msg_id": "owned"
+      },
+      "content": {
+        "wait": false
+      }
+    }
+  ],
+  "dynamic": [
+    {
+      "header": {
+        "msg_type": "display_data"
+      },
+      "parent_header": {
+        "msg_id": "owned"
+      },
+      "content": {
+        "data": {
+          "image/png": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+          "image/svg+xml": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"80\"><rect width=\"120\" height=\"80\" fill=\"#68a\"/></svg>",
+          "text/plain": "plot 1"
+        },
+        "metadata": {
+          "x": 1
+        },
+        "transient": {
+          "display_id": "dynamic-1"
+        }
+      }
+    },
+    {
+      "header": {
+        "msg_type": "display_data"
+      },
+      "parent_header": {
+        "msg_id": "owned"
+      },
+      "content": {
+        "data": {
+          "image/png": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+          "image/svg+xml": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"80\"><rect width=\"120\" height=\"80\" fill=\"#68a\"/></svg>",
+          "text/plain": "plot 2"
+        },
+        "metadata": {
+          "x": 2
+        }
+      }
+    },
+    {
+      "header": {
+        "msg_type": "update_display_data"
+      },
+      "parent_header": {
+        "msg_id": "owned"
+      },
+      "content": {
+        "data": {
+          "image/png": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+          "image/svg+xml": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"80\"><rect width=\"120\" height=\"80\" fill=\"#68a\"/></svg>",
+          "text/plain": "plot 3"
+        },
+        "metadata": {
+          "updated": true
+        },
+        "transient": {
+          "display_id": "dynamic-1"
+        }
+      }
+    }
+  ],
+  "foreign": [
+    {
+      "header": {
+        "msg_type": "stream"
+      },
+      "parent_header": {
+        "msg_id": "unrelated"
+      },
+      "content": {
+        "name": "stdout",
+        "text": "foreign"
+      }
+    },
+    {
+      "header": {
+        "msg_type": "stream"
+      },
+      "parent_header": {
+        "msg_id": "owned"
+      },
+      "content": {
+        "name": "stdout",
+        "text": "owned"
+      }
+    }
+  ]
+}

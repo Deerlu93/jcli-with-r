@@ -111,7 +111,7 @@ class TestExecCode:
                 "1/0",
             ],
         )
-        assert result.exit_code == 0
+        assert result.exit_code == 1
         assert "ZeroDivisionError" in result.output
 
     def test_json_output(self, live_session, mock_execute_code):
