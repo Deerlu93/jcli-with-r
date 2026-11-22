@@ -233,7 +233,7 @@ def _format_summary_cell_human(cell: dict, heading: str) -> str:
         return " ".join(parts)
     if cell_type == CellType.CODE:
         for field in ("imports", "defines", "writes", "calls"):
-            if not cell[field]:
+            if not cell.get(field):
                 continue
             values = ", ".join(cell[field])
             if cell[f"{field}_truncated"]:

@@ -8,7 +8,7 @@ from typing import ClassVar, TypeAlias
 
 from jupyter_jcli import pair_baseline
 from jupyter_jcli._enums import DriftStatus, MergeMode
-from jupyter_jcli.formats import ipynb, percent
+from jupyter_jcli.formats import ipynb, text_codec
 from jupyter_jcli.formats.model import Cell
 
 from .merge import merge_three_way
@@ -129,6 +129,7 @@ def check_drift(
 
     Raises any exception encountered; callers decide how to report it.
     """
+    percent = text_codec(py_path)
     ours_raw = py_path.read_text(encoding="utf-8")
     ours_parsed = percent.loads(ours_raw)
     include_cell_ids = bool(ours_parsed.stable_cell_ids)
@@ -179,5 +180,5 @@ def check_drift(
 
     return Conflict(
         diff_text=merge.text,
-        conflict_indices=locate_conflict_cells(merge.text),
+        conflict_indices=locate_conflict_cells(merge.text, codec=percent),
     )

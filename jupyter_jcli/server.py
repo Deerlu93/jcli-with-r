@@ -1,5 +1,7 @@
 """Jupyter Server REST API client wrapping jupyter-server-client."""
 
+from pathlib import PurePosixPath, PureWindowsPath
+
 from jupyter_server_client import JupyterServerClient
 
 from jupyter_jcli.session_selector import resolve_session_selector, short_session_ids
@@ -44,17 +46,57 @@ class ServerClient:
         self,
         kernel_name: str,
         session_name: str | None = None,
+        path: str | None = None,
     ) -> dict:
         """Create a new session with the given kernel spec."""
+        if path is not None:
+            parsed = PurePosixPath(path)
+            if (
+                not path
+                or str(parsed) == "."
+                or parsed.is_absolute()
+                or ".." in parsed.parts
+                or "\\" in path
+                or PureWindowsPath(path).drive
+            ):
+                raise ValueError(
+                    "Notebook path must be relative to the server root, without '..'."
+                )
+            path = str(parsed)
+            matches = [
+                s
+                for s in self.list_sessions()
+                if s.get("path") and str(PurePosixPath(s["path"])) == path
+            ]
+            if len(matches) > 1:
+                raise ValueError(
+                    f"Multiple sessions use notebook path {path!r}; select an explicit session ID."
+                )
+            if matches:
+                info = matches[0]
+                if info["kernel_name"].lower() != kernel_name.lower():
+                    raise ValueError(
+                        f"Notebook {path!r} already uses kernel {info['kernel_name']!r}, not {kernel_name!r}."
+                    )
+                return {**info, "reused": True}
+            session_name = session_name or path
+
         session = self._client.sessions.create_session(
-            path=session_name or "",
+            path=path if path is not None else session_name or "",
             kernel={"name": kernel_name},
             name=session_name,
         )
+        # Jupyter may reuse a session created concurrently for the same path.
+        if path is not None and session.kernel.name.lower() != kernel_name.lower():
+            raise ValueError(
+                f"Notebook {path!r} resolved to kernel {session.kernel.name!r}, not {kernel_name!r}."
+            )
         return {
             "session_id": session.id,
             "kernel_id": session.kernel.id,
             "kernel_name": session.kernel.name,
+            "name": session.name or "",
+            "path": session.path,
         }
 
     def list_sessions(self) -> list[dict]:
@@ -66,6 +108,7 @@ class ServerClient:
                 {
                     "session_id": session.id,
                     "name": session.name or "",
+                    "path": session.path,
                     "kernel_id": session.kernel.id,
                     "kernel_name": session.kernel.name,
                     "kernel_state": getattr(

@@ -91,6 +91,7 @@ class ParsedFile:
         notebook: nbformat.NotebookNode | None = None,
         cell_spans: dict[str, SourceSpan] | None = None,
         stable_cell_ids: set[str] | None = None,
+        text_format: str | None = None,
     ) -> None:
         if notebook is not None and cells is not None:
             raise ValueError("notebook and cells cannot both be provided")
@@ -103,6 +104,7 @@ class ParsedFile:
         self.paired_ipynb = paired_ipynb
         self.front_matter_raw = front_matter_raw
         self.is_py_percent = is_py_percent
+        self.text_format = text_format
         self.cell_spans = dict(cell_spans or {})
 
         if stable_cell_ids is not None:
@@ -118,11 +120,13 @@ class ParsedFile:
 
         if cells is not None:
             for cell in cells:
+                cell_id = cell.node.get("id")
                 if (
-                    cell.source_start_line is not None
+                    cell_id is not None
+                    and cell.source_start_line is not None
                     and cell.source_end_line is not None
                 ):
-                    self.cell_spans[cell.node.id] = SourceSpan(
+                    self.cell_spans[str(cell_id)] = SourceSpan(
                         cell.source_start_line, cell.source_end_line
                     )
 
@@ -135,15 +139,21 @@ class ParsedFile:
 
     @property
     def cells(self) -> list[Cell]:
-        return [
-            Cell.from_node(
-                index,
-                node,
-                self.cell_spans.get(node.id),
-                has_stable_id=str(node.id) in self.stable_cell_ids,
+        cells = []
+        for index, node in enumerate(self.notebook.cells):
+            node_id = node.get("id")
+            stable_id = str(node_id) if node_id is not None else None
+            cells.append(
+                Cell.from_node(
+                    index,
+                    node,
+                    self.cell_spans.get(stable_id) if stable_id is not None else None,
+                    has_stable_id=(
+                        stable_id is not None and stable_id in self.stable_cell_ids
+                    ),
+                )
             )
-            for index, node in enumerate(self.notebook.cells)
-        ]
+        return cells
 
     @property
     def kernel_name(self) -> str | None:

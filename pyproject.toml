@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "jupyter-jcli"
-version = "0.8.1"
+version = "0.10.0"
 description = "CLI tool for LLM agents to operate Jupyter Lab servers"
 requires-python = ">=3.10"
 license = "MIT"
@@ -18,14 +18,17 @@ dependencies = [
     "click>=8",
     "jupyter-kernel-client>=0.7.3,<1",
     "jupyter-server-client",
+    "jupytext>=1.19.5,<2",
     "nbformat>=5",
     "pyyaml>=6",
-    "tree-sitter>=0.22",
+    "tree-sitter==0.25.2",
+    "tree-sitter-language-pack==0.13.0",
     "tree-sitter-bash>=0.22",
     "typing-extensions>=4.4",
 ]
 
 [project.optional-dependencies]
+r-formats = ["jupytext>=1.19.5,<2"]
 test = [
     "pytest>=8",
     "pytest-asyncio",
@@ -34,6 +37,7 @@ test = [
     "jupyter-server>=2,<3",
     "ipykernel",
     "matplotlib",
+    "jupyterlab>=4,<5",
 ]
 
 [project.scripts]
@@ -41,6 +45,9 @@ j-cli = "jupyter_jcli.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["jupyter_jcli"]
+
+[tool.hatch.build.targets.wheel.shared-data]
+"skills/j-cli" = "share/jupyter-jcli/skills/j-cli"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

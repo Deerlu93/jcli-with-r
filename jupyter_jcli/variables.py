@@ -156,14 +156,20 @@ def list_variables(kernel, *, timeout: float = 5.0) -> dict[str, t.Any]:
         VariablesUnavailable: if neither path succeeds.
 
     Notes:
-        **Ordering**: Variables are returned in first-definition order (CPython
-        dict insertion order). Re-assigning a variable does NOT move it to the
-        end; only ``del x; x = ...`` does. Do not infer recency from position.
+        **Ordering**: Ordering depends on the inspection backend; R queries
+        and the shell fallback sort names. Do not infer recency from position.
 
         **No mtime**: The Jupyter debug protocol does not expose per-variable
         last-modified timestamps. The returned dicts contain name/type/value
         only; no "mtime" or "last_execution_count" field exists in the protocol.
     """
+    from jupyter_jcli.languages.execution import kernel_language
+
+    if kernel_language(kernel) == "r":
+        from jupyter_jcli.r_kernel.variables.inspection import list_variables as list_r
+
+        return {**list_r(kernel, timeout=timeout), "source": VariableSource.FALLBACK}
+
     # Try DAP path
     if _supports_debugger(kernel):
         try:
@@ -190,6 +196,10 @@ def inspect_variable(
     *,
     rich: bool = False,
     timeout: float = 5.0,
+    start: int | None = None,
+    limit: int | None = None,
+    children: bool = False,
+    path: tuple[str, ...] = (),
 ) -> dict[str, t.Any]:
     """Inspect a single named variable.
 
@@ -199,6 +209,8 @@ def inspect_variable(
         rich: If True and the kernel supports it, use richInspectVariables
               (returns MIME-typed data alongside the plain value).
         timeout: Per-request timeout in seconds.
+        start: Optional first data.frame row (1-based, R only).
+        limit: Optional page size (1 to 1000 rows, R only).
 
     Returns:
         Dict with keys:
@@ -209,6 +221,23 @@ def inspect_variable(
     Raises:
         VariablesUnavailable: if inspection is not possible.
     """
+    from jupyter_jcli.languages.execution import kernel_language
+
+    if kernel_language(kernel) == "r":
+        from jupyter_jcli.r_kernel.variables.inspection import (
+            inspect_variable as inspect_r,
+        )
+
+        # R --rich deliberately retains the ordinary-information fallback.
+        return {
+            **inspect_r(kernel, name, start=start, limit=limit, children=children, path=path, timeout=timeout),
+            "source": VariableSource.FALLBACK,
+        }
+    if children or path:
+        raise VariablesUnavailable("Object paths and children are only supported for R objects")
+    if start is not None or limit is not None:
+        raise VariablesUnavailable("Row paging is only supported for R data.frame objects")
+
     if _supports_debugger(kernel):
         try:
             wsc = kernel._manager.client

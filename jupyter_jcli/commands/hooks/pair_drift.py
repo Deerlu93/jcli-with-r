@@ -1,6 +1,7 @@
 """Py/ipynb pair drift checks and synchronization for agent hooks."""
 
 import sys
+from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -82,16 +83,16 @@ def _run_pre_drift_check(path: Path, logger=None) -> str | None:
         return (
             f"Pre-existing conflict between `{py_path.name}` and `{ipynb_path.name}` "
             f"at cell(s) [{idx_str}] — both sides have been edited (e.g. by a human "
-            "user in JupyterLab and via py:percent) since the last commit of `.py`, "
+            "user in JupyterLab and via percent text) since the last commit of the text file, "
             "and the edits collide on the same cell(s). This drift existed before "
             "your tool call.\n\n"
             f"Before resolving, run `git diff -- {py_path.name}` to see what changed "
-            f"on the `.py` side, and open `{ipynb_path.name}` (or jupyter-lab) to "
+            f"on the text side, and open `{ipynb_path.name}` (or jupyter-lab) to "
             "inspect the other side. Then pick a direction:\n"
-            f"  j-cli convert ipynb-to-py {ipynb_path.name} {py_path.name}"
-            "   # takes ipynb's cells; discards .py's edits\n"
-            f"  j-cli convert py-to-ipynb {py_path.name} {ipynb_path.name}"
-            "   # takes .py's cells; discards ipynb's edits"
+            f"  j-cli convert ipynb-to-{'r' if py_path.suffix.lower() == '.r' else 'py'} {ipynb_path.name} {py_path.name}"
+            "   # takes ipynb's cells; discards text edits\n"
+            f"  j-cli convert {'r' if py_path.suffix.lower() == '.r' else 'py'}-to-ipynb {py_path.name} {ipynb_path.name}"
+            "   # takes text cells; discards ipynb's edits"
             + _diff_section(result.diff_text, py_path.name)
         )
 
@@ -101,18 +102,18 @@ def _run_pre_drift_check(path: Path, logger=None) -> str | None:
             f"auto-merge the pair. Current sources of `{py_path.name}` and "
             f"`{ipynb_path.name}` differ. This state existed before your tool call.\n\n"
             "This usually happens right after creating a new notebook (common "
-            "`j-cli exec` flow: create `.py`, exec to generate `.ipynb` with outputs; "
+            "`j-cli exec` flow: create a percent file, exec to generate `.ipynb` with outputs; "
             "the two can drift in whitespace/cell count before the first commit).\n\n"
             "Before picking a side:\n"
-            f"  1. Run `git log --oneline -- {py_path.name}` to confirm `.py` really "
+            f"  1. Run `git log --oneline -- {py_path.name}` to confirm the text file really "
             "is new (no HEAD).\n"
             "  2. Run `git status` and check who/what wrote each side most recently.\n"
             f"  3. If `{ipynb_path.name}` has exec outputs you want to keep, take "
             f"`{ipynb_path.name}` as truth; otherwise take `{py_path.name}`.\n\n"
             "Then, once you've decided:\n"
-            f"  j-cli convert ipynb-to-py {ipynb_path.name} {py_path.name}"
-            "   # overwrites .py\n"
-            f"  j-cli convert py-to-ipynb {py_path.name} {ipynb_path.name}"
+            f"  j-cli convert ipynb-to-{'r' if py_path.suffix.lower() == '.r' else 'py'} {ipynb_path.name} {py_path.name}"
+            "   # overwrites text\n"
+            f"  j-cli convert {'r' if py_path.suffix.lower() == '.r' else 'py'}-to-ipynb {py_path.name} {ipynb_path.name}"
             "   # overwrites .ipynb sources (outputs preserved)"
             + _diff_section(result.diff_text, py_path.name)
         )
@@ -125,9 +126,10 @@ def _run_pre_drift_check(path: Path, logger=None) -> str | None:
 
 def _prepare_merged_py(py_path: Path, merged_cells, logger=None) -> tuple[str, str]:
     try:
-        from jupyter_jcli.formats import percent
+        from jupyter_jcli.formats import text_codec
         from jupyter_jcli.formats.model import ParsedFile
 
+        percent = text_codec(py_path)
         py_parsed = percent.load(py_path)
         include_cell_ids = bool(py_parsed.stable_cell_ids) or any(
             cell.cell_id is not None for cell in merged_cells
@@ -138,6 +140,7 @@ def _prepare_merged_py(py_path: Path, merged_cells, logger=None) -> tuple[str, s
             source_path=py_parsed.source_path,
             front_matter_raw=py_parsed.front_matter_raw,
         )
+        merged_parsed.notebook.metadata = deepcopy(py_parsed.notebook.metadata)
         merged_text = percent.dumps(
             merged_parsed,
             include_cell_ids=include_cell_ids,
@@ -332,12 +335,12 @@ def _run_post_drift_check(path: Path, logger=None) -> PostDriftNotice | None:
             "auto-merged. (The edit to `"
             + other.name
             + "` may have arrived concurrently or was already present before your edit.)\n\n"
-            f"Run `git diff -- {py_path.name}` to see the `.py` side, open "
+            f"Run `git diff -- {py_path.name}` to see the text side, open "
             f"`{other.name}` to inspect the other side, then pick a direction:\n"
-            f"  j-cli convert ipynb-to-py {ipynb_path.name} {py_path.name}"
-            "   # take ipynb; discard .py edits on those cells\n"
-            f"  j-cli convert py-to-ipynb {py_path.name} {ipynb_path.name}"
-            "   # take .py; discard ipynb edits on those cells"
+            f"  j-cli convert ipynb-to-{'r' if py_path.suffix.lower() == '.r' else 'py'} {ipynb_path.name} {py_path.name}"
+            "   # take ipynb; discard text edits on those cells\n"
+            f"  j-cli convert {'r' if py_path.suffix.lower() == '.r' else 'py'}-to-ipynb {py_path.name} {ipynb_path.name}"
+            "   # take text; discard ipynb edits on those cells"
             + _diff_section(result.diff_text, py_path.name)
         )
         return _post_drift_notice(drift_reason)
@@ -345,11 +348,11 @@ def _run_post_drift_check(path: Path, logger=None) -> PostDriftNotice | None:
     if isinstance(result, DriftOnly):
         if path == py_path:
             convert_hint = (
-                f"  j-cli convert py-to-ipynb {py_path.name} {ipynb_path.name}"
+                f"  j-cli convert {'r' if py_path.suffix.lower() == '.r' else 'py'}-to-ipynb {py_path.name} {ipynb_path.name}"
             )
         else:
             convert_hint = (
-                f"  j-cli convert ipynb-to-py {ipynb_path.name} {py_path.name}"
+                f"  j-cli convert ipynb-to-{'r' if py_path.suffix.lower() == '.r' else 'py'} {ipynb_path.name} {py_path.name}"
             )
         drift_reason = (
             f"Pair is drifted and `{py_path.name}` has no git baseline, so jcli "

@@ -1,17 +1,12 @@
-# jupyter-jcli
-
-CLI tool for LLM agents to operate Jupyter Lab servers.
+# jcli-with-r
 
 j-cli enables AI agents (and humans) to remotely control Jupyter servers — execute code in kernels, manage sessions, and write outputs back to notebooks, all from the command line.
 
 ## Installation
 
 ```bash
-# latest release
-uv tool install jupyter-jcli
-
-# latest dev version
-uv tool install git+https://github.com/tttpob/jcli.git
+# install this local checkout
+uv tool install .
 
 # verify the installed CLI
 j-cli --version
@@ -20,6 +15,8 @@ j-cli --version
 Requires Python 3.10+.
 
 Note: the PyPI package name is `jupyter-jcli`, while the installed binary is `j-cli`.
+
+See the [agent skill](skills/j-cli/SKILL.md) for the [Python workflow](skills/j-cli/references/python.md), [R workflow](skills/j-cli/references/r.md), and [setup instructions](skills/j-cli/references/setup.md).
 
 ## Recommended Workflow
 
@@ -129,8 +126,22 @@ j-cli -j kernelspec inspect-file analysis.py
 
 ### `session`
 
+| Concept | Meaning | Identity |
+|---|---|---|
+| Kernelspec | A registered launch configuration, such as `ir` or `python3` | Spec name |
+| Kernel | A running process containing variables and execution state | Kernel ID |
+| Session | A notebook/document association with a kernel | Session ID and notebook path |
+
+Different notebook sessions may intentionally share one kernel and its memory.
+A repeated kernel ID is not evidence of a duplicate session. VS Code may list
+one candidate per session; clients that cache labels by kernel ID can show the
+same notebook label for shared-kernel entries. Compare session IDs, paths and
+kernel IDs before changing anything. This CLI does not deduplicate the VS Code
+picker or automatically delete existing sessions.
+
 ```bash
 j-cli session create --kernel python3 --name my-session
+j-cli session create --kernel ir --path notebooks/plot.ipynb
 j-cli session list
 j-cli session kill <session_selector>
 ```
@@ -138,6 +149,21 @@ j-cli session kill <session_selector>
 JSON output from `session create` and `session list` includes both the stable full
 `session_id` and the shortest unique `session_selector` accepted by subsequent
 commands. Human output uses the same short selector.
+
+`--path` is a notebook path relative to the **server root**, not the CLI's
+working directory. It defaults the session name to that path. Repeating the
+command reuses the unique session with the same path and kernelspec; ambiguous
+paths or a different existing kernel produce an error without restarting it.
+An explicit `--name` labels a newly created session; reuse preserves its name.
+JSON creation output includes `name`, `path`, and `reused`; session lists include
+the notebook path and kernel ID. Without `--path`, existing creation behavior is
+unchanged. `exec --file` still reads a local file and does not bind its path.
+
+In VS Code, select the existing **Jupyter Session** for the notebook to share
+state with j-cli. Selecting a startable **Jupyter Kernel** can create another
+session. Matching filenames alone does not guarantee VS Code reuses a session;
+verify the actual kernel ID. Keep user-owned sessions running for reconnection
+or stability testing until shutdown is explicitly requested.
 
 ### `kernel`
 
@@ -148,12 +174,11 @@ j-cli kernel restart <session_selector>
 
 ### `notebook summary`, `notebook show`, and `notebook map`
 
-Inspect notebook cells without executing them. `summary` shows the complete source
-for short cells. For longer Python cells, it extracts imports, definitions, writes,
-and calls and includes a source preview. `show` prints complete source for a cell
-or range. `map` returns the cell alignment for a paired `.py` / `.ipynb`,
-including stable IDs, Python source line ranges, pair changes, and each side's
-change relative to the latest pair baseline.
+Inspect Python or R source without running user code. Each code cell summary
+includes a preview and bounded lists of imports, definitions, writes and calls.
+For R these describe syntax, including calls inside function bodies. Use
+`show` for the full source and `map` to inspect an existing notebook/text pair
+relative to its latest sync baseline.
 
 ```bash
 j-cli notebook summary analysis.py
@@ -216,7 +241,7 @@ j-cli setup codex --remove
 j-cli setup codex --project --remove
 ```
 
-**Prerequisites:** Codex hooks require `[features]\ncodex_hooks = true` in `.codex/config.toml`. `setup codex` checks for this and warns if missing. See [Codex hooks docs](https://developers.openai.com/codex/hooks).
+Codex hooks are enabled by default; `[features] hooks = false` disables them (`codex_hooks` is a deprecated alias). Review new or changed project hooks with `/hooks` before they run. Setup installs hooks, not the skill; put the skill folder in `.agents/skills/j-cli/` for project discovery. See [Codex hooks docs](https://developers.openai.com/codex/hooks).
 
 The install command is idempotent — re-running updates hooks in place without duplicating them. `--remove` prunes only j-cli managed entries, preserving any unrelated user hooks.
 
@@ -335,11 +360,25 @@ j-cli serve-cmd --serve-backend notebook --browser
 
 # JSON output (for programmatic use)
 j-cli -j serve-cmd --serve-backend server
+
+# Display only these two registered environments; this starts no kernels.
+j-cli serve-cmd --serve-backend server --allow-kernel ir --allow-kernel python3
 ```
 
 The hint line (`# paste this into a shell …`) is written to **stderr** so the command itself can be used safely in `$()` substitution. The token reference `"$JCLI_JUPYTER_SERVER_TOKEN"` is always a literal shell variable reference — the actual token value is never inlined.
 
 `--serve-backend` must be one of `lab`, `server`, or `notebook`.
+
+`--allow-kernel NAME` is repeatable. Names are normalized to lowercase and
+duplicates removed. With a nonempty list the generated command sets Jupyter's
+`KernelSpecManager.allowed_kernelspecs` and disables automatic native Python
+registration; without it, Jupyter's discovery behavior is unchanged. This filters
+the server's candidate list, not existing sessions, and is not a security sandbox.
+It does not install kernels or choose their interpreters. Before starting the
+server, inspect `jupyter kernelspec list --json` using the **server's environment**
+and check each allowed spec's `argv` path. A globally registered spec with the same
+name can otherwise resolve to an unintended environment. Changing launch arguments
+does not reconfigure an already running server.
 
 ### `vars`
 
@@ -362,7 +401,7 @@ j-cli -j vars <session_selector> --name x
 
 **Source**: when the kernel advertises debugger support (`kernel_info_reply.supported_features` contains `"debugger"`), the DAP `inspectVariables` control-channel path is used (`source="dap"`). Otherwise a shell-channel code snippet is executed (`source="fallback"`).
 
-**Ordering caveat**: variables are returned in first-definition order (CPython dict insertion order). Re-assigning a variable does **not** move it to the end; only `del x; x = …` does. Do not infer recency from position in the list.
+**Ordering caveat**: ordering depends on the backend; R queries and the shell fallback sort names. Do not infer recency from position in the list.
 
 **No mtime**: the Jupyter debug protocol does not expose per-variable last-modified timestamps. No `mtime` or `last_execution_count` field is available in the protocol.
 
@@ -406,6 +445,7 @@ j-cli exec <session_selector> --file notebook.ipynb --cell 0:3
 
 # execute a single cell
 j-cli exec <session_selector> --file notebook.ipynb --cell 5
+
 ```
 
 **Cell spec formats** (0-indexed):
@@ -497,13 +537,49 @@ other cell magics are commented through the end of the cell.
 
 ## Development
 
-```bash
-# install with test dependencies
-uv sync --extra test
+R execution uses the existing CLI and native IRkernel MIME notebook output.
+R sessions support variable previews and JSON object inspection:
 
-# run tests (requires a real Jupyter server, started automatically by fixtures)
-uv run pytest -n 4 --dist loadscope -v
+```bash
+j-cli --json vars <session_selector>
+j-cli --json vars <session_selector> --name df
+j-cli --json vars <session_selector> --name df --start 101 --limit 100
 ```
+
+R queries read `.GlobalEnv` without leaving helper variables. Lists exclude hidden
+names and do not evaluate active bindings; explicit `--name` can inspect a hidden
+object but refuses active bindings. Names are literal, not R expressions.
+Single-object results retain `name/type/value/variables_reference/source` and add
+`class`, `dim`, `length`, and `size_bytes` (an R `object.size()` estimate). `type`
+means `typeof()`, so a data.frame has type `list` and class `["data.frame"]`.
+Lists use short previews; full metadata and size are computed only on explicit
+inspection. Custom methods or delayed promises can run R code during inspection.
+
+Paging requires `--name` and an R data.frame. Specifying either `--start` or
+`--limit` enables paging, defaulting the other to 1 or 100. Rows are 1-based,
+with at most 1,000 per request. The `page` object contains `start`, `limit`,
+`total_rows`, ordered `columns` (name/class/type), `row_names`, and positional
+`rows`, preserving duplicate column names. Empty or out-of-range pages have no
+rows. Without paging options, no full table data is transferred.
+
+Supported columns: logical, integer, numeric, character, factor labels, Date
+(`YYYY-MM-DD`), and POSIXct (UTC ISO text). NA is JSON null; numeric NaN/Inf/-Inf
+are strings, interpreted using column type. Complex/list/custom columns are
+rejected rather than silently coerced. R `--rich` retains ordinary-information
+fallback; it adds no MIME or images. Python inspection is unchanged and Python
+paging is not supported. R queries use the existing timeout/interrupt recovery;
+they do not write notebook outputs or store query code in execution history.
+R text conversion is included:
+
+```bash
+j-cli convert ipynb-to-r analysis.ipynb analysis.R
+j-cli convert r-to-ipynb analysis.R
+j-cli exec <session_selector> --file analysis.R
+```
+
+Run `pixi run --locked -e test bootstrap` followed by
+`pixi run --locked -e test test --require-ir` to exercise both kernels.
+Run `uv build` to build the local distributions.
 
 ## License
 

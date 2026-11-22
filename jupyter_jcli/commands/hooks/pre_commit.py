@@ -80,7 +80,7 @@ def _run_pre_commit_pair_sync(include_globs: tuple[str, ...]) -> HookOutcome:
     # ------------------------------------------------------------------
     # Step 4: filter staged .py files
     # ------------------------------------------------------------------
-    staged_py_rel = [p for p in staged_rel if p.endswith(".py")]
+    staged_py_rel = [p for p in staged_rel if p.endswith((".py", ".R", ".r"))]
     if include_globs:
         staged_py_rel = [
             p
@@ -109,10 +109,10 @@ def _run_pre_commit_pair_sync(include_globs: tuple[str, ...]) -> HookOutcome:
         # Initial sync: .py missing on disk but .ipynb exists
         if not py_path.exists() and ipynb_path.exists():
             try:
-                from jupyter_jcli.formats import ipynb, percent
+                from jupyter_jcli.formats import ipynb, text_codec
 
                 parsed_nb = ipynb.load(ipynb_path)
-                py_text = percent.dumps(parsed_nb)
+                py_text = text_codec(py_path).dumps(parsed_nb)
                 py_path.parent.mkdir(parents=True, exist_ok=True)
                 py_path.write_text(py_text, encoding="utf-8")
                 _run_git_add(repo_root, py_path)
