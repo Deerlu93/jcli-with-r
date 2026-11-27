@@ -55,6 +55,18 @@ def session():
     """Manage Jupyter sessions."""
 
 
+@session.command("ensure")
+@click.argument("notebook", type=click.Path(dir_okay=False))
+@pass_ctx
+def ensure(ctx: CliContext, notebook: str):
+    """Reuse or create the session for a project-bound notebook."""
+    from jupyter_jcli.project import ensure as ensure_session
+    try:
+        emit(ensure_session(notebook, ctx.config.server_url, ctx.server, token=ctx.config.token), ctx.use_json)
+    except Exception as exc:
+        emit_error("SESSION_ENSURE_FAILED", str(exc), ctx.use_json)
+
+
 @session.command("create")
 @click.option("--kernel", "-k", required=True, help="Kernel spec name")
 @click.option("--name", "-n", default=None, help="Session name")

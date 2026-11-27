@@ -122,6 +122,10 @@ class ServerClient:
         """Delete (kill) a session."""
         self._client.sessions.delete_session(session_id)
 
+    def rename_session(self, session_id: str, path: str) -> None:
+        """Change only a session path; changing its kernel would shut down the old one."""
+        self._client.sessions.update_session(session_id, path=path)
+
     def get_kernel_id_for_session(self, session_id: str) -> str:
         """Get kernel_id from a session_id."""
         session = self._client.sessions.get_session(session_id)

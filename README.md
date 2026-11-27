@@ -537,6 +537,29 @@ other cell magics are commented through the end of the cell.
 
 ## Development
 
+### Project environment binding and migration
+
+For a local Server, bind a notebook to an installed Pixi environment and reuse
+the session by its path relative to the Server root:
+
+```bash
+j-cli bind NOTEBOOK --env ENV --runtime r
+j-cli status NOTEBOOK
+j-cli session ensure NOTEBOOK
+j-cli env reconcile NOTEBOOK
+j-cli migrate plan NOTEBOOK --to-env ENV
+j-cli migrate run NOTEBOOK --to-env ENV
+```
+
+The kernelspec stays in the project; configure the Server with the returned
+`JUPYTER_PATH`. Migration defaults to the complete user namespace and preserves
+the source session. `--release-source-after-save` requires explicit permission
+to release it after a validated save. A failed import retains one recovery
+file; `migrate run NOTEBOOK --resume` continues that recovery. Successful
+migration removes its own temporary files and keeps external user data intact.
+See [workflow boundaries](docs/environment-workflow.md) and the
+[migration skill reference](skills/j-cli/references/migration.md).
+
 R execution uses the existing CLI and native IRkernel MIME notebook output.
 R sessions support variable previews and JSON object inspection:
 

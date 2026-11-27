@@ -95,7 +95,11 @@ def dumps(parsed: ParsedFile, *, include_cell_ids: bool = True,
     text = jupytext.writes(nb, fmt={"extension": ".R", "format_name": "percent",
                                       "cell_metadata_filter": "all", "notebook_metadata_filter": "all"})
     restored = jupytext.reads(text, fmt="R:percent")
-    if [(c.cell_type, c.source) for c in restored.cells] != [(c.cell_type, c.source) for c in nb.cells]:
+    # Jupytext normalizes final blank lines at cell boundaries. They are not
+    # lost R content; retain the guard for changed cell types/counts or text.
+    original_sources = [(c.cell_type, c.source.rstrip("\n")) for c in nb.cells]
+    restored_sources = [(c.cell_type, c.source.rstrip("\n")) for c in restored.cells]
+    if restored_sources != original_sources:
         raise ValueError("Jupytext cannot safely round-trip these R cells (for example, a cell marker inside a multiline string); keep the .ipynb or rewrite that string")
     return text
 

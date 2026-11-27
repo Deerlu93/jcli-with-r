@@ -19,6 +19,10 @@ if TYPE_CHECKING:
 # Keep heavyweight command dependencies out of root CLI startup. Click normally
 # resolves every command while formatting help, so descriptions live here too.
 _LAZY_COMMANDS = {
+    "bind": ("jupyter_jcli.commands.project_cmd:bind_cmd", "Bind a notebook to a project Pixi environment.", False),
+    "status": ("jupyter_jcli.commands.project_cmd:status_cmd", "Inspect a notebook binding and environment state.", False),
+    "env": ("jupyter_jcli.commands.project_cmd:env_cmd", "Reconcile project environment bindings.", False),
+    "migrate": ("jupyter_jcli.commands.migrate_cmd:migrate", "Plan, run or resume a namespace migration.", False),
     "_hooks": ("jupyter_jcli.commands.hooks:hooks", "", True),
     "convert": (
         "jupyter_jcli.commands.convert_cmd:convert",
