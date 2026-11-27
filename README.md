@@ -16,7 +16,7 @@ Requires Python 3.10+.
 
 Note: the PyPI package name is `jupyter-jcli`, while the installed binary is `j-cli`.
 
-See the [agent skill](skills/j-cli/SKILL.md) for the [Python workflow](skills/j-cli/references/python.md), [R workflow](skills/j-cli/references/r.md), and [setup instructions](skills/j-cli/references/setup.md).
+See the [agent skill](skills/j-cli/SKILL.md) for the complete workflow index and [setup instructions](skills/j-cli/references/setup.md).
 
 ## Recommended Workflow
 
@@ -558,7 +558,7 @@ to release it after a validated save. A failed import retains one recovery
 file; `migrate run NOTEBOOK --resume` continues that recovery. Successful
 migration removes its own temporary files and keeps external user data intact.
 See [workflow boundaries](docs/environment-workflow.md) and the
-[migration skill reference](skills/j-cli/references/migration.md).
+[migration skill reference](skills/j-cli/references/environment.md).
 
 R execution uses the existing CLI and native IRkernel MIME notebook output.
 R sessions support variable previews and JSON object inspection:

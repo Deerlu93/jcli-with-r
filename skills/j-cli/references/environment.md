@@ -1,6 +1,6 @@
 # 项目环境与按需迁移
 
-本页用于本机 Jupyter Server 的项目环境绑定。NOTEBOOK 是相对 Server 根目录的 notebook 路径，ENV 是项目中实际存在的 Pixi 环境。Python/R 必须迁移到同一种语言；不替用户转换数据模型。
+本页用于本机 Jupyter Server 的项目环境绑定。NOTEBOOK 是客户端可访问的 notebook 路径，绑定时解析为 Server 相对路径，ENV 是项目中实际存在的 Pixi 环境。Python/R 必须迁移到同一种语言；不替用户转换数据模型。
 
 ```sh
 j-cli bind NOTEBOOK --env ENV --runtime r
@@ -8,7 +8,7 @@ j-cli status NOTEBOOK
 j-cli session ensure NOTEBOOK
 ```
 
-Python 使用 `--runtime python`；已有明确 kernelspec 时可按 bind 帮助指定 `--kernel`。绑定写项目内 kernelspec，不注册到用户全局。按 bind 返回的实际路径配置 Server 的 `JUPYTER_PATH`，再启动或重启自己的 Server。不能仅因磁盘上有 spec 就假定运行中的 Server 已能发现它。
+Python 使用 `--runtime python`；已有明确 kernelspec 时可按 bind 帮助指定 `--kernel`。绑定写项目内 kernelspec，不注册到用户全局。按 bind 返回的实际路径配置 Server 的 `JUPYTER_PATH`，按setup配置项目Server；已有活跃会话时先确认启动配置，保留其内存。不能仅因磁盘上有 spec 就假定运行中的 Server 已能发现它。
 
 一般执行继续使用 ensure 返回的会话。只有绑定的环境实际改变，且旧 kernel 中有需要保留的用户对象时，才说明变化并询问是否迁移。用户已经授权这次迁移时直接执行并报告；用户拒绝就保留原会话。不因普通重连或其他环境的改动反复询问。
 

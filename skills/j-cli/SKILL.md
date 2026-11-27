@@ -1,22 +1,30 @@
 ---
 name: j-cli
-description: 使用 j-cli 阅读和执行 Python/R notebook、查询内存对象、同步配对文件，以及按需绑定项目环境和迁移会话。
+description: Use this skill whenever the user wants to execute code on a Jupyter server, manage Jupyter sessions or kernels, create, inspect, edit, convert, or run notebooks and Python/R percent files, or interact with Jupyter Lab from the command line. Also use for checking server health, inspecting kernel variables, searching notebook content, reading saved results, and writing execution outputs back to notebooks.
 ---
 
-# 用 j-cli 操作 Jupyter
+# j-cli 工作流
 
-先确定任务语言。用户明确指定 Python 或 R 时，直接打开对应指南；新建分析也适用。
+按用户当前目标读取对应参考页。进入另一阶段时再加载相关页。参考路径相对本 skill 目录。
 
-| 已有上下文 | 如何选择指南 |
+| 当前目标 | 参考页 |
 |---|---|
-| 继续运行中的会话 | 用 `j-cli --json session list --no-vars` 找到目标，再用 `j-cli --json kernelspec list` 将其 kernel 名称对应到 language。 |
-| 阅读已有文件 | 用 `j-cli --json kernelspec inspect-file FILE` 查看 kernel_language 和 kernel_name。语言缺失时结合源码和用户意图判断。 |
-| 已绑定项目环境 | 用 `j-cli status NOTEBOOK` 查看状态，再用 `j-cli session ensure NOTEBOOK` 取得对应会话。 |
-| 语言或目标仍有歧义 | 问清要用哪种语言或哪个会话。用户要求和现有 kernel 冲突时，先确认目标。 |
+| 创建 notebook 内容和初始配对 | [create](references/create.md) |
+| 看源码、搜索内容、读取已有输出 | [view](references/view.md) |
+| 编辑现有 notebook 并同步 | [edit](references/edit.md) |
+| 显式转换格式、准备 cell ID | [convert](references/convert.md) |
+| 运行代码、选择 cell、检查写回及错误 | [exec](references/exec.md) |
+| 找回会话、查询对象、中断或重启 | [session](references/session.md) |
+| 绑定项目环境、确认漂移、按需迁移 | [environment](references/environment.md) |
+| 安装升级、初始化 .envrc、启动连接、配置 hooks | [setup](references/setup.md) |
 
-- [Python 指南](references/python.md) — IPython、源码摘要、配对编辑、执行和变量。
-- [R 指南](references/r.md) — IRkernel、R 语法摘要、配对编辑、执行和对象深查。
-- [安装与连接](references/setup.md) — 安装 CLI 和 skill、连接 server、配置 hooks。
-- [环境变化与迁移](references/migration.md) — 仅在绑定环境改变且需要保留内存，或用户明确要求迁移时读取。
+先根据用户要求和实际 notebook/kernel 确定语言，再使用该页的 Python 或 R 分支。新建任务也按语言选择。
 
-用 notebook summary 了解磁盘上的源码，用 vars 查看当前 kernel 内存。两者可能处在不同的执行进度。
+## 共用规则
+
+- 文件的创建、查看、编辑和转换可离线完成。只有执行或读取实时变量时才选择会话。
+- 阅读当前 notebook 的相关 cell；已有配对文件时检查双方变更。保留 cell ID，遵循漂移诊断，解决独立修改后再同步。
+- agent 直接阅读时优先人类输出；需要程序解析时才用 --json。源码摘要帮助定位，show 提供完整源码。
+- 用户要求读取已有结果时，先读取已保存输出；输出截断时继续读取原始 notebook，避免仅为查看而重跑。
+- 复用目标 notebook 对应的会话。清理本轮创建的临时会话；重启或关闭用户持久会话需有任务授权。
+- SESSION、NOTEBOOK、TEXT、CELL_SPEC 等为占位符，执行前换成真实值。文件路径在客户端解析；会话的 notebook path 相对 Server 根目录。

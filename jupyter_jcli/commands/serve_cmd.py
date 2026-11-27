@@ -1,5 +1,6 @@
 """jcli serve-cmd — print a Jupyter launch command with env-var token reference."""
 
+import os
 import re
 import shlex
 from enum import Enum
@@ -130,8 +131,9 @@ def serve_cmd(
     # Build the shell command string.  Token reference uses double quotes so
     # the shell expands $JCLI_JUPYTER_SERVER_TOKEN at paste time.  Host and
     # port go through shlex.quote as a safety measure; root_dir may have spaces.
+    binary = os.environ.get("JCLI_JUPYTER_BIN", "jupyter")
     parts = [
-        "jupyter",
+        shlex.quote(binary),
         serve_backend,
         '--ServerApp.token="$JCLI_JUPYTER_SERVER_TOKEN"',
         f"--ServerApp.ip={shlex.quote(resolved_host)}",
@@ -144,7 +146,7 @@ def serve_cmd(
 
     # argv_template: structured form without shell quoting, for programmatic use
     argv_template = [
-        "jupyter",
+        binary,
         serve_backend,
         "--ServerApp.token=$JCLI_JUPYTER_SERVER_TOKEN",
         f"--ServerApp.ip={resolved_host}",

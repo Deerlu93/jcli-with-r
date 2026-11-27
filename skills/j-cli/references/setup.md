@@ -1,21 +1,26 @@
 # 安装与连接
 
-从本地发行目录安装构建好的 wheel，把实际路径传给 uv：
+用 uv 安装本地源码或已发布的实际Git地址，沿用发行包名jupyter-jcli、命令j-cli：
 
 ```sh
-uv tool install /absolute/path/to/package.whl
+uv tool install /absolute/path/to/jcli-with-r
 j-cli --version
+type -a j-cli
 ```
 
-升级同名工具时用 `uv tool install --force /absolute/path/to/package.whl`，然后检查 `j-cli --version` 和 `command -v j-cli`。保留包名 `jupyter-jcli` 和命令 `j-cli`。也可将实际 Git 仓库地址和选定的 revision 传给 uv；尚未发布的地址不能当作可安装来源。
-
-若旧 CLI 装在运行 Server 的 Python 环境里，在那个环境中用 `uv pip install --python /actual/server/python --upgrade /absolute/path/to/package.whl` 替换同名包。不要只更新另一个客户端环境后声称 Server 侧也已更新。客户端需要 Python 3.10+；R 执行由 Server 端 IRkernel 完成。
+已有uv同名工具时加 --force；使用Git来源时传入实际仓库URL及选定revision。wheel也可直接传给uv。若旧CLI位于激活的Python环境，先确认其Python路径，再用 uv pip install --python /actual/python --upgrade SOURCE 原位替换。检查命令与hook子进程都能找到新版。
 
 项目绑定与环境迁移还需要同机可调用的 Pixi，以及已经安装好的目标环境和 kernel 依赖。CLI 不会替用户安装分析包；目标缺少必要类型或 R 包时先处理 plan 返回的问题。
 
-## 连接
+## 首次初始化项目与连接
 
-设置 `JCLI_JUPYTER_SERVER_URL` 和 `JCLI_JUPYTER_SERVER_TOKEN` 为目标服务的地址和 token。用 `j-cli healthcheck` 检查连接，用 `j-cli kernelspec list` 查看实际可用的语言和名称。要启动自己的服务，可在 server 环境中运行 `j-cli serve-cmd --serve-backend server`，检查并执行它打印的命令。
+已经配置好的项目直接使用。首次在Pixi项目中运行 j-cli setup project，可用 --server-url 指定连接地址，用 --jupyter-bin 指定本机Jupyter可执行文件。命令在最近项目根的.envrc写j-cli管理块，保留已有非托管内容；同名连接设置冲突会指出键名，需要先合并，避免产生两个来源。token取已提供的全局 --token 或进程变量，否则首次随机生成，保存在私有.envrc；重复setup保留原值。
+
+.envrc配置JCLI_JUPYTER_SERVER_URL、JCLI_JUPYTER_SERVER_TOKEN、项目.jcli的JUPYTER_PATH及可选JCLI_JUPYTER_BIN。执行direnv allow后配置才进入shell；CLI不会自行执行任意.envrc。使用Git项目时本地exclude排除.envrc。
+
+需要启动Server时，运行 j-cli serve-cmd --serve-backend server --root-dir PROJECT_ROOT，检查并执行打印的命令。它只打印命令，token保留变量引用。项目JUPYTER_PATH需由Server启动时继承。healthcheck核对连接，kernelspec list确认实际可见的kernel。绑定后新spec位于相同项目搜索目录；不能仅凭磁盘存在就认为Server已发现。
+
+已有Server与活跃会话时先核实根目录、连接、搜索路径和实际spec，保留工作内存。纯文件操作无需启动Server。
 
 ## 安装 skill 与启用同步
 
