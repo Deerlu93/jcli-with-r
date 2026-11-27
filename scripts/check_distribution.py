@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 
 import nbformat
 from smoke_kernels import temporary_server
@@ -13,9 +14,10 @@ from smoke_kernels import temporary_server
 
 def main():
     repo = Path(__file__).resolve().parents[1]
-    wheels = sorted((repo / 'dist').glob('*.whl'))
+    version = tomllib.loads((repo / 'pyproject.toml').read_text())['project']['version']
+    wheels = sorted((repo / 'dist').glob(f'jupyter_jcli-{version}-*.whl'))
     if len(wheels) != 1:
-        raise RuntimeError('Build exactly one current wheel before installation acceptance')
+        raise RuntimeError('Build exactly one wheel for the current version before installation acceptance')
     uv = shutil.which('uv')
     with tempfile.TemporaryDirectory(prefix='jcli-wheel-') as directory:
         work = Path(directory)
