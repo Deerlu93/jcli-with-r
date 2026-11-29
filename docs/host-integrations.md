@@ -100,7 +100,7 @@ Re-running is idempotent; YAML comments, `!!js` tags, explicit document markers,
 empty sequences, unrelated rows, and unrelated legacy settings are preserved.
 When both scopes are present, setup warns because DSH could run both adapters.
 Ensure the DSH runtime uses a Node release that supports direct TypeScript
-modules (Node 24.19 is the tested runtime), and ensure its `PATH` resolves the
+modules, and ensure its `PATH` resolves the
 updated `j-cli` installation. No compiler or package manager is needed at
 runtime.
 

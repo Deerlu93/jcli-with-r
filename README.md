@@ -6,14 +6,14 @@ Based on [TTTPOB/jcli](https://github.com/TTTPOB/jcli). Modified and maintained 
 
 ## Install or upgrade
 
-Install from this repository's [PR branch](https://github.com/Deerlu93/jcli-with-r/pull/1) with Python 3.10+:
+Install the stable version with uv and Python 3.10+:
 
 ```sh
-uv tool install 'git+https://github.com/Deerlu93/jcli-with-r.git@feat/jcli-with-r'
+uv tool install 'git+https://github.com/Deerlu93/jcli-with-r.git@v0.11.1'
 j-cli --version
 ```
 
-To replace an existing uv tool, add `--force`. From a local checkout, use `uv tool install .`. Installing by package name alone from PyPI selects the upstream distribution. Use `type -a j-cli` to check which executable your shell uses.
+To replace an existing uv tool, add `--force`. Installing by package name alone from PyPI selects the upstream distribution. Use `type -a j-cli` to check which executable your shell uses.
 
 For an agent, run `j-cli setup skill` in the intended project. It backs up a copied skill and links its discovery path to the installed package. Set up host hooks separately if you want automatic synchronization. [Installation and project setup](skills/j-cli/references/setup.md) · [Host integrations](docs/host-integrations.md)
 
@@ -80,13 +80,3 @@ Converting source preserves existing outputs by default; rerun changed cells whe
 | Configure editing hooks | `setup codex`, `setup claude`, `setup dsh`, `setup opencode` and `setup git` configure the selected integration. [Hook behavior](docs/hook-exit-codes.md) |
 
 Prefix commands in the table with `j-cli`. For creation, editing, installation and environment changes, see the [complete skill index](skills/j-cli/SKILL.md).
-
-## Development
-
-```sh
-pixi run --locked -e test bootstrap
-pixi run --locked -e test test --require-ir
-uv build
-```
-
-The [environment workflow](docs/environment-workflow.md) describes binding and migration across local Pixi environments. R migration supports qs2 and uncompressed native serialization; Python uses typed data formats. Validation includes live kernels, source synchronization, installation and recovery from interrupted migrations.
