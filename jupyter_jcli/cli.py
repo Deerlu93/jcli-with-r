@@ -26,7 +26,7 @@ _LAZY_COMMANDS = {
     "_hooks": ("jupyter_jcli.commands.hooks:hooks", "", True),
     "convert": (
         "jupyter_jcli.commands.convert_cmd:convert",
-        "Convert between .ipynb and py:percent (.py) formats.",
+        "Convert notebooks to and from Python or R percent scripts.",
         False,
     ),
     "exec": (
@@ -66,7 +66,7 @@ _LAZY_COMMANDS = {
     ),
     "setup": (
         "jupyter_jcli.commands.setup:setup",
-        "Install integrations for external tools.",
+        "Initialize a project and install the skill or host integrations.",
         False,
     ),
     "vars": (

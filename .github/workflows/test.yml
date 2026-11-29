@@ -1,6 +1,7 @@
 name: Tests
 
 on:
+  pull_request:
   push:
     branches: [main]
 
@@ -26,8 +27,8 @@ jobs:
         run: uv python install ${{ matrix.python-version }}
 
       - name: Install dependencies
-        run: uv sync --extra test
+        run: uv sync --locked --extra test --python ${{ matrix.python-version }}
 
       - name: Run tests
-        run: uv run pytest -n 4 --dist loadscope -v
+        run: uv run --no-sync --python ${{ matrix.python-version }} pytest -n 4 --dist loadscope -v
         timeout-minutes: 10

@@ -85,7 +85,7 @@ def _clean_gitignore_block(path: Path) -> bool:
     "include_globs",
     multiple=True,
     metavar="GLOB",
-    help="Only sync .py files matching this glob (repeatable; written into hook shim).",
+    help="Only sync Python or R scripts matching this glob (repeatable; written into hook shim).",
 )
 @click.option(
     "--remove",

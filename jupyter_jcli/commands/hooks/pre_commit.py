@@ -1,6 +1,7 @@
 """Pre-commit orchestration for py/ipynb pair synchronization."""
 
 import fnmatch
+import shlex
 import subprocess
 import sys
 
@@ -12,6 +13,13 @@ from .pair_drift import (
     _diff_section,
     _prepare_merged_py,
 )
+
+
+def _conversion_hint(text_path: str, notebook_path: str) -> str:
+    language = "r" if text_path.lower().endswith(".r") else "py"
+    text, notebook = shlex.quote(text_path), shlex.quote(notebook_path)
+    return (f"  j-cli convert ipynb-to-{language} {notebook} {text}  OR  "
+            f"j-cli convert {language}-to-ipynb {text} {notebook}")
 
 
 def _run_git_add(repo_root, path) -> None:
@@ -69,7 +77,7 @@ def _run_pre_commit_pair_sync(include_globs: tuple[str, ...]) -> HookOutcome:
     if staged_ipynb:
         print(
             "pre-commit-pair-sync: staged .ipynb files found — "
-            "unstage them and commit the .py pair instead:",
+            "unstage them and commit the paired .py or .R file instead:",
             file=sys.stderr,
         )
         for p in staged_ipynb:
@@ -205,11 +213,7 @@ def _run_pre_commit_pair_sync(include_globs: tuple[str, ...]) -> HookOutcome:
             )
             if diff_text:
                 print(_diff_section(diff_text, py_rel).lstrip("\n"), file=sys.stderr)
-        print(
-            "  j-cli convert ipynb-to-py <nb.ipynb> <nb.py>  "
-            "OR  j-cli convert py-to-ipynb <nb.py> <nb.ipynb>",
-            file=sys.stderr,
-        )
+            print(_conversion_hint(py_rel, ipynb_rel), file=sys.stderr)
         return HookOutcome.failure("merge conflicts require manual resolution")
 
     if drifts:
@@ -222,16 +226,12 @@ def _run_pre_commit_pair_sync(include_globs: tuple[str, ...]) -> HookOutcome:
             print(f"  {py_rel} ↔ {ipynb_rel}", file=sys.stderr)
             if diff_text:
                 print(_diff_section(diff_text, py_rel).lstrip("\n"), file=sys.stderr)
-        print(
-            "  j-cli convert ipynb-to-py <nb.ipynb> <nb.py>  "
-            "OR  j-cli convert py-to-ipynb <nb.py> <nb.ipynb>",
-            file=sys.stderr,
-        )
+            print(_conversion_hint(py_rel, ipynb_rel), file=sys.stderr)
         return HookOutcome.failure("unmerged pair drift requires manual resolution")
 
     if updated_py:
         print(
-            f"pre-commit-pair-sync: auto-synced .py: {', '.join(updated_py)}",
+            f"pre-commit-pair-sync: auto-synced text: {', '.join(updated_py)}",
             file=sys.stderr,
         )
     if updated_ipynb:

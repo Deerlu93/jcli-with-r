@@ -5,10 +5,11 @@ build-backend = "hatchling.build"
 [project]
 name = "jupyter-jcli"
 version = "0.11.1"
-description = "CLI tool for LLM agents to operate Jupyter Lab servers"
+description = "Operate Python and R notebooks, kernels and project-local Pixi environments from the command line"
 requires-python = ">=3.10"
 license = "MIT"
 authors = [{ name = "tttpob", email = "i@tpob.io" }]
+maintainers = [{ name = "Deerlu93" }]
 readme = "README.md"
 classifiers = [
     "Programming Language :: Python :: 3",
@@ -26,6 +27,11 @@ dependencies = [
     "tree-sitter-bash>=0.22",
     "typing-extensions>=4.4",
 ]
+
+[project.urls]
+Repository = "https://github.com/Deerlu93/jcli-with-r"
+Issues = "https://github.com/Deerlu93/jcli-with-r/issues"
+Upstream = "https://github.com/TTTPOB/jcli"
 
 [project.optional-dependencies]
 r-formats = ["jupytext>=1.19.5,<2"]

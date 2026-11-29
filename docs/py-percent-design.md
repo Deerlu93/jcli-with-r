@@ -1,4 +1,6 @@
-# Py:Percent Design
+# Python percent codec design
+
+This document covers the Python codec. See [Python and R percent formats](../README.md#percent-format-for-python-and-r) for both workflows and the R-specific limits.
 
 ## Status
 

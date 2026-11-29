@@ -46,7 +46,7 @@ def summary(ctx: CliContext, file_path: str) -> None:
 )
 @click.pass_obj
 def map_cells(ctx: CliContext, file_path: str) -> None:
-    """Map cells between a paired Python file and notebook."""
+    """Map cells between a paired Python or R script and notebook."""
     source_path = Path(file_path)
     paired_path = find_pair(source_path)
     if paired_path is None:

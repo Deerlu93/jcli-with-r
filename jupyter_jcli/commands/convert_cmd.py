@@ -1,4 +1,4 @@
-"""jcli convert — convert between .ipynb and py:percent formats."""
+"""jcli convert — convert between notebooks and Python/R percent scripts."""
 
 from pathlib import Path
 
@@ -46,7 +46,7 @@ def _reject_mixed_cell_ids(parsed: ParsedFile) -> None:
             f"{', '.join(map(str, with_ids))}\n"
             f"Cells without IDs ({len(without_ids)}): "
             f"{', '.join(map(str, without_ids))}\n"
-            "Add IDs to all cells or remove them from all cells before py-to-ipynb."
+            "Add IDs to all cells or remove them from all cells before converting to a notebook."
         )
 
 

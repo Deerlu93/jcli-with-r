@@ -258,7 +258,7 @@ _PYTHON_HINT = (
 _R_HINT = (
     "`Rscript` on `{file}` bypasses its paired notebook `{ipynb}` and the live R kernel.\n"
     "Use `j-cli session list --no-vars` to find a session, or create one with\n"
-    "`j-cli session create --kernel ir --name analysis`, then run\n"
+    "`j-cli session create --kernel <r-spec> --path <server-relative-notebook>`, then run\n"
     "`j-cli exec <session_selector> --file {file}` to preserve state and MIME outputs."
 )
 
@@ -343,7 +343,7 @@ def _deny_python_run(
 
 _IPYNB_EDIT_DENY_TEMPLATE = (
     "{verb} of `{name}` is not supported — edit notebooks "
-    "via the py:percent round-trip instead:\n"
+    "via the percent round-trip instead:\n"
     "  1. j-cli convert ipynb-to-py {name} {stem}.py\n"
     "  2. Edit {stem}.py{edit_suffix}\n"
     "  3. j-cli convert py-to-ipynb {stem}.py {name}\n"
@@ -514,11 +514,13 @@ def _deny_notebook_edit(tool_name: str, log: HookDebugLogger) -> HookOutcome:
 
     reason = (
         "NotebookEdit is disabled in this project — edit notebooks via the "
-        "py:percent round-trip instead:\n"
+        "Python or R percent round-trip instead:\n"
         "  1. j-cli convert ipynb-to-py <nb.ipynb> <nb.py>\n"
-        "  2. Edit <nb.py> with Edit/Write\n"
+        "     R: j-cli convert ipynb-to-r <nb.ipynb> <nb.R>\n"
+        "  2. Edit the text pair with Edit/Write\n"
         "  3. j-cli convert py-to-ipynb <nb.py> <nb.ipynb>\n"
-        "(The paired `.py` round-trip preserves outputs and keeps the pair "
+        "     R: j-cli convert r-to-ipynb <nb.R> <nb.ipynb>\n"
+        "(The paired text round-trip preserves outputs and keeps the pair "
         "in sync via `pair-drift-guard-pre`.)"
     )
     _emit_decision(
@@ -633,7 +635,7 @@ def _sync_drift_post_multi(file_paths: list[str], log: HookDebugLogger) -> HookO
     "include_globs",
     multiple=True,
     metavar="GLOB",
-    help="Only process .py files matching this glob (repeatable).",
+    help="Only process Python or R scripts matching this glob (repeatable).",
 )
 @click.option(
     "--debug",

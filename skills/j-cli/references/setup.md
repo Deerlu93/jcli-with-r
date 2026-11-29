@@ -3,12 +3,12 @@
 用 uv 安装本地源码或已发布的实际Git地址，沿用发行包名jupyter-jcli、命令j-cli：
 
 ```sh
-uv tool install /absolute/path/to/jcli-with-r
+uv tool install 'git+https://github.com/Deerlu93/jcli-with-r.git@feat/jcli-with-r'
 j-cli --version
 type -a j-cli
 ```
 
-已有uv同名工具时加 --force；使用Git来源时传入实际仓库URL及选定revision。wheel也可直接传给uv。若旧CLI位于激活的Python环境，先确认其Python路径，再用 uv pip install --python /actual/python --upgrade SOURCE 原位替换。检查命令与hook子进程都能找到新版。
+也可在本地源码目录执行 `uv tool install .`。已有uv同名工具时加 --force；使用Git来源时传入实际仓库URL及选定revision。wheel也可直接传给uv。若旧CLI位于激活的Python环境，先确认其Python路径，再用 uv pip install --python /actual/python --upgrade SOURCE 原位替换。检查命令与hook子进程都能找到新版。
 
 项目绑定与环境迁移还需要同机可调用的 Pixi，以及已经安装好的目标环境和 kernel 依赖。CLI 不会替用户安装分析包；目标缺少必要类型或 R 包时先处理 plan 返回的问题。
 

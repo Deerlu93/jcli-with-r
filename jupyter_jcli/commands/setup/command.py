@@ -12,7 +12,7 @@ from .project import project_setup
 
 @click.group()
 def setup():
-    """Install integrations for external tools."""
+    """Initialize project settings and install skills or host integrations."""
 
 
 setup.add_command(claude)
