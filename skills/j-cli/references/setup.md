@@ -3,14 +3,14 @@
 用 uv 安装稳定版，沿用发行包名jupyter-jcli、命令j-cli：
 
 ```sh
-uv tool install 'git+https://github.com/Deerlu93/jcli-with-r.git@v0.11.1'
+uv tool install 'git+https://github.com/Deerlu93/jcli-with-r.git@v0.11.2'
 j-cli --version
 type -a j-cli
 ```
 
 已有uv同名工具时加 --force。若旧CLI位于激活的Python环境，先确认其Python路径，再用 uv pip install --python /actual/python --upgrade SOURCE 原位替换。检查命令与hook子进程都能找到新版。
 
-项目绑定与环境迁移还需要同机可调用的 Pixi，以及已经安装好的目标环境和 kernel 依赖。CLI 不会替用户安装分析包；目标缺少必要类型或 R 包时先处理 plan 返回的问题。
+绑定前需安装目标环境和 kernel 依赖。Pixi、Conda、Mamba 绑定需能调用对应管理器；uv 绑定直接使用已有虚拟环境路径。CLI 不会替用户安装分析包；目标缺少必要类型或 R 包时先处理 plan 返回的问题。
 
 ## 首次初始化项目与连接
 

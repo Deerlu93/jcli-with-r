@@ -1,6 +1,7 @@
 """Project scope, server-relative paths, and selected-environment drift."""
 import json
 from pathlib import Path
+from unittest.mock import Mock
 
 import nbformat
 import pytest
@@ -32,7 +33,13 @@ def test_selected_environment_and_server_relative_binding(tmp_path, monkeypatch)
     binding=project.bind('a.ipynb','one','r','http://localhost:8888',server_root=str(root))
     assert binding['path']=='a.ipynb' and binding['jupyter_path']==str(tmp_path/'.jcli')
     assert project.load_binding('a.ipynb','http://127.0.0.1:8888')[2]['server_root']==str(root)
-    assert (tmp_path/'.jcli/kernels'/binding['kernel']/'kernel.json').is_file()
+    spec_path = tmp_path / '.jcli/kernels' / binding['kernel'] / 'kernel.json'
+    expected = f'pixi_one_r-{tmp_path.name}/notebooks/a.ipynb'
+    assert json.loads(spec_path.read_text())['display_name'] == expected
+    assert nbformat.read(root / 'a.ipynb', 4).metadata.kernelspec.display_name == expected
+    server = Mock()
+    server.list_sessions.return_value = []
+    assert project.status('a.ipynb', 'http://localhost:8888', server)['display_name'] == expected
     with pytest.raises(project.ProjectError,match='local Jupyter'):
         project.bind('a.ipynb','one','r','http://remote.example',server_root=str(root))
     with pytest.raises(project.ProjectError,match='traversal'):
@@ -69,3 +76,14 @@ def test_pending_recovery_rejects_bind_without_rewriting_spec(tmp_path, monkeypa
     with pytest.raises(project.ProjectError, match='recoverable migration'):
         project.bind(str(notebook), 'target', 'r', 'http://localhost:8888', server_root=str(tmp_path))
     assert (notebook.read_bytes(), state_path.read_bytes()) == before
+
+
+@pytest.mark.parametrize('owner,relative,env,runtime,expected', [
+    ('test', 'qc/qc.ipynb', 'default', 'r', 'pixi_default_r-test/qc/qc.ipynb'),
+    ('test', 'qc/qc.ipynb', 'test', 'r', 'pixi_test_r-test/qc/qc.ipynb'),
+    ('qc', 'qc.ipynb', 'scrna', 'r', 'pixi_scrna_r-qc/qc.ipynb'),
+    ('test', 'qc2/qc.v2.ipynb', 'analysis', 'python', 'pixi_analysis_python-test/qc2/qc.v2.ipynb'),
+])
+def test_notebook_display_name(tmp_path, owner, relative, env, runtime, expected):
+    root = tmp_path / owner
+    assert project.notebook_display_name('pixi', env, root, root / relative, runtime) == expected

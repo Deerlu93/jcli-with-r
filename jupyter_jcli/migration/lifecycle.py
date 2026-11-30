@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from jupyter_jcli.kernel import kernel_connection
 from jupyter_jcli.project import (
-    ProjectError, environment, load_binding, path_session, write_json, write_spec, update_notebook_kernel,
+    ProjectError, bound_environment, binding_anchor, notebook_display_name, environment, load_binding, path_session, write_json, write_spec, update_notebook_kernel,
 )
 from jupyter_jcli.migration import providers
 
@@ -46,10 +46,25 @@ def _choose_format(runtime, source_probe, target_probe, requested):
     return common[0]
 
 
+def _target_environment(binding, name):
+    if binding.get('manager', 'pixi') == 'pixi':
+        target = environment(Path(binding['manifest']), name or binding['environment'])
+        if binding.get('project_root') and target['name'] != binding['environment']:
+            root = Path(binding['project_root'])
+            notebook = Path(binding['server_root']) / binding['path']
+            target.update(project_root=str(root), display_name=notebook_display_name(
+                'pixi', target['name'], root, notebook, binding['runtime']))
+            return target
+        return {**target, **{k: binding[k] for k in ('project_root', 'display_name') if k in binding}}
+    if name and name != binding['environment']:
+        raise ProjectError('--to-env selects a named Pixi environment; cross-environment migration requires Pixi')
+    return {**bound_environment(binding), 'name': binding['environment']}
+
+
 def plan(notebook, config, server, *, to_env=None, names=None, types=None,
          checkpoint_format='auto', timeout=120):
     _, _, binding = load_binding(notebook, config.server_url)
-    target = environment(Path(binding['manifest']), to_env or binding['environment'])
+    target = _target_environment(binding, to_env)
     source = path_session(server, binding['path'])
     if not source:
         return {'required': False, 'reason': 'no_live_session', 'path': binding['path'], 'target': target}
@@ -102,7 +117,7 @@ def run(notebook, config, server, *, to_env=None, names=None, types=None,
         binding['migration'] = journal
         write_json(state_path, state)
     else:
-        target = environment(Path(binding['manifest']), journal['target']['name'])
+        target = _target_environment(binding, journal['target']['name'])
         if target['snapshot'] != journal['target']['snapshot']:
             raise ProjectError('Recovery target environment changed again; restore the recorded environment before resuming')
         if journal.get('stage') == 'committed':
@@ -136,7 +151,8 @@ def run(notebook, config, server, *, to_env=None, names=None, types=None,
     switched_source = False
     committed = False
     try:
-        spec = write_spec(Path(binding['manifest']), target, binding['runtime'])
+        spec = write_spec(binding_anchor(binding), target, binding['runtime'],
+                          binding['kernel'] if binding.get('display_name') else None)
         candidate_path = str(PurePosixPath(binding['path']).with_name(f'.jcli-candidate-{uuid4()}.ipynb'))
         # Normal mode starts/probes the destination before exporting, keeping source live.
         # Low-memory mode probes the installed destination runtime without allocating a kernel.
@@ -194,8 +210,10 @@ def run(notebook, config, server, *, to_env=None, names=None, types=None,
             server.rename_session(source['session_id'], previous_path)
             switched_source = True
         server.rename_session(candidate['session_id'], binding['path'])
-        binding.update(environment=target['name'], kernel=spec['name'], snapshot=target['snapshot'],
+        binding.update(environment=target['name'], prefix=target['prefix'], kernel=spec['name'], snapshot=target['snapshot'],
                        session={'session_id':candidate['session_id'], 'kernel_id':candidate['kernel_id'], 'snapshot':target['snapshot']})
+        if 'display_name' in target:
+            binding['display_name'] = target['display_name']
         journal['stage'] = 'committed'
         write_json(state_path, state)
         committed = True

@@ -2,7 +2,7 @@
 
 ## 目的与边界
 
-在同一台机器的 Jupyter Server 上，将 notebook 绑定到项目中已有的 Pixi 环境。只有选定环境实际变化时才报告漂移；需要保留旧 kernel 的用户对象时，显式执行同语言迁移。不安装分析包，不重写 notebook 的分析流程，不全局注册 kernel，不移动用户的 Arrow 等外部数据。同一项目中的相同 notebook 相对路径不能覆盖另一个 Server 根目录的绑定。
+在同一台机器的 Jupyter Server 上，将 notebook 绑定到已有的 Pixi、uv、Conda 或 Mamba 环境。只有选定环境实际变化时才报告漂移；需要保留旧 kernel 的用户对象时，显式执行同语言迁移。不安装分析包，不重写 notebook 的分析流程，不全局注册 kernel，不移动用户的 Arrow 等外部数据。同一项目中的相同 notebook 相对路径不能覆盖另一个 Server 根目录的绑定。
 
 | 层 | 职责 |
 |---|---|

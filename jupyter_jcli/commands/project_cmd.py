@@ -11,7 +11,7 @@ def _emit_call(ctx, function, *args, **kwargs):
         result = function(*args, **kwargs)
         if not ctx.use_json:
             rows = [('FIELD', 'VALUE')]
-            for key in ('path', 'environment', 'runtime', 'kernel', 'environment_changed',
+            for key in ('path', 'display_name', 'environment', 'prefix', 'runtime', 'kernel', 'environment_changed',
                         'live_memory_count', 'migration_required', 'inspection_deferred', 'action'):
                 if key in result:
                     rows.append((key, str(result[key])))
@@ -29,14 +29,32 @@ def _emit_call(ctx, function, *args, **kwargs):
 
 @click.command('bind')
 @click.argument('notebook', type=click.Path(dir_okay=False))
-@click.option('--env', 'environment', required=True, help='Installed Pixi environment name.')
+@click.option('--env', 'environment', help='Installed Pixi environment name.')
+@click.option('--manifest-path', type=click.Path(exists=True, dir_okay=False))
+@click.option('--project-root', type=click.Path(exists=True, file_okay=False))
+@click.option('--uv-env', type=click.Path(exists=True, file_okay=False))
+@click.option('--conda-env')
+@click.option('--conda-prefix')
+@click.option('--mamba-env')
+@click.option('--mamba-prefix')
 @click.option('--runtime', type=click.Choice(['r', 'python']))
 @click.option('--kernel', default=None, help='Explicit kernelspec; infer one language from the spec/notebook instead of --runtime.')
 @click.option('--server-root', type=click.Path(exists=True, file_okay=False), default=None)
 @pass_ctx
-def bind_cmd(ctx, notebook, environment, runtime, kernel, server_root):
-    """Bind NOTEBOOK to an installed project Pixi environment."""
-    _emit_call(ctx, project.bind, notebook, environment, runtime, ctx.config.server_url,
+def bind_cmd(ctx, notebook, environment, runtime, kernel, server_root, manifest_path, project_root,
+             uv_env, conda_env, conda_prefix, mamba_env, mamba_prefix):
+    """Bind NOTEBOOK to an installed Pixi, uv, Conda or Mamba environment."""
+    choices = [(manager, value, named) for manager, value, named in (
+        ('pixi', environment, True), ('uv', uv_env, False), ('conda', conda_env, True),
+        ('conda', conda_prefix, False), ('mamba', mamba_env, True), ('mamba', mamba_prefix, False)
+    ) if value]
+    if len(choices) != 1:
+        raise click.UsageError('Select exactly one environment')
+    manager, value, named = choices[0]
+    if manifest_path and manager != 'pixi':
+        raise click.UsageError('--manifest-path requires --env')
+    _emit_call(ctx, project.bind, notebook, value, runtime, ctx.config.server_url,
+               manager=manager, by_name=named, manifest_path=manifest_path, project_root=project_root,
                server_root=server_root, kernel=kernel, server=ctx.server)
 
 

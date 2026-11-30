@@ -9,7 +9,7 @@ Based on [TTTPOB/jcli](https://github.com/TTTPOB/jcli). Modified and maintained 
 Install the stable version with uv and Python 3.10+:
 
 ```sh
-uv tool install 'git+https://github.com/Deerlu93/jcli-with-r.git@v0.11.1'
+uv tool install 'git+https://github.com/Deerlu93/jcli-with-r.git@v0.11.2'
 j-cli --version
 ```
 
@@ -30,7 +30,7 @@ j-cli kernelspec inspect-file analysis.ipynb
 
 Use the actual kernelspec for the notebook language. For example, if the server lists an R spec named `ir`, run `j-cli session create --kernel ir --path notebooks/analysis.ipynb`. The path is relative to the **server root**. Repeating it reuses the matching session; different paths can use the same spec with separate kernels. Use the returned session selector for execution and inspection. File commands such as `exec --file` read a **client-side path**.
 
-For a server in the local Pixi workspace, bind once with `j-cli bind NOTEBOOK --env ENV --runtime r` or `--runtime python`. Use `j-cli status NOTEBOOK` to inspect the binding and `j-cli session ensure NOTEBOOK` to obtain its session. Project kernelspecs live under `.jcli`; the server needs that project's Jupyter search path. Use `j-cli status NOTEBOOK` to inspect changes. Run `j-cli env reconcile NOTEBOOK` to apply them; reconciliation can replace an idle, empty session. If live objects need to move, follow the [migration guide](skills/j-cli/references/environment.md).
+For a local server, bind an existing notebook to one installed environment. Select a Conda or Mamba environment by name (`--conda-env scrna` or `--mamba-env scrna`) or installation directory (`--conda-prefix PATH` or `--mamba-prefix PATH`). Select a Python virtual environment with `--uv-env .venv`. Set `--project-root DIR` to choose the notebook project explicitly. For Pixi, optionally select a manifest with `--manifest-path PATH` and bind with `j-cli bind NOTEBOOK --env ENV --runtime r` or `--runtime python`. Use `j-cli status NOTEBOOK` to inspect the binding and `j-cli session ensure NOTEBOOK` to obtain its session. A notebook at `test/qc/qc.ipynb` under project `test` bound to Pixi environment `scrna` displays as `pixi_scrna_r-test/qc/qc.ipynb` for R. The default environment displays as `pixi_default_r-test/qc/qc.ipynb`. Rebind existing notebooks to refresh their labels. Project kernelspecs live under `.jcli`; the server needs that project's Jupyter search path. Use `j-cli status NOTEBOOK` to inspect changes. Run `j-cli env reconcile NOTEBOOK` to apply them; reconciliation can replace an idle, empty session. If live objects need to move, follow the [migration guide](skills/j-cli/references/environment.md).
 
 ## Percent format for Python and R
 

@@ -15,7 +15,7 @@ description: Use this skill whenever the user wants to execute code on a Jupyter
 | 显式转换格式、准备 cell ID | [convert](references/convert.md) |
 | 运行代码、选择 cell、检查写回及错误 | [exec](references/exec.md) |
 | 找回会话、查询对象、中断或重启 | [session](references/session.md) |
-| 绑定项目环境、确认漂移、按需迁移 | [environment](references/environment.md) |
+| 绑定 Pixi、uv、Conda 或 Mamba 环境、确认漂移、按需迁移 | [environment](references/environment.md) |
 | 安装升级、初始化 .envrc、启动连接、配置 hooks | [setup](references/setup.md) |
 
 先根据用户要求和实际 notebook/kernel 确定语言，再使用该页的 Python 或 R 分支。新建任务也按语言选择。

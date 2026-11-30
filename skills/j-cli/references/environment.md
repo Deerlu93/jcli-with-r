@@ -8,6 +8,15 @@ j-cli status NOTEBOOK
 j-cli session ensure NOTEBOOK
 ```
 
+| 已安装环境 | bind 环境参数 |
+|---|---|
+| Pixi | `--env ENV`，可加 `--manifest-path PATH` |
+| uv | `--uv-env .venv --runtime python` |
+| Conda | `--conda-env NAME` 或 `--conda-prefix PATH` |
+| Mamba | `--mamba-env NAME` 或 `--mamba-prefix PATH` |
+
+用 `--project-root DIR` 显式选择 notebook 所属项目。内核显示名如 `pixi_test_r-test/qc/qc.ipynb`。旧 notebook 重新 bind 后更新显示名。`--to-env` 选择 Pixi 项目中的目标环境。
+
 Python 使用 `--runtime python`；已有明确 kernelspec 时可按 bind 帮助指定 `--kernel`。绑定写项目内 kernelspec，不注册到用户全局。按 bind 返回的实际路径配置 Server 的 `JUPYTER_PATH`，按setup配置项目Server；已有活跃会话时先确认启动配置，保留其内存。不能仅因磁盘上有 spec 就假定运行中的 Server 已能发现它。
 
 一般执行继续使用 ensure 返回的会话。只有绑定的环境实际改变，且旧 kernel 中有需要保留的用户对象时，才说明变化并询问是否迁移。用户已经授权这次迁移时直接执行并报告；用户拒绝就保留原会话。不因普通重连或其他环境的改动反复询问。
