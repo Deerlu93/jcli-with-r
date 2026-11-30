@@ -4,6 +4,10 @@ Run Python and R code in persistent Jupyter kernels, edit notebooks through pair
 
 Based on [TTTPOB/jcli](https://github.com/TTTPOB/jcli). Modified and maintained by [Deerlu93](https://github.com/Deerlu93). Distributed under the [MIT License](LICENSE).
 
+OpenAI GPT assisted with development.
+
+The [jcli-jupyter branch](https://github.com/Deerlu93/jcli-with-r/tree/jcli-jupyter) preserves the original upstream code at `6d98495`, the starting point for the R changes.
+
 ## Install or upgrade
 
 Install the stable version with uv and Python 3.10+:
