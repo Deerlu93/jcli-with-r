@@ -1,10 +1,52 @@
 """Write execution outputs back to .ipynb files."""
 
+import hashlib
+import os
+import stat
+import tempfile
 from pathlib import Path
 
 import nbformat
 
 from jupyter_jcli._enums import CellType, OutputType
+
+
+class NotebookWriteConflict(RuntimeError):
+    """Raised when a notebook changed or the target cell no longer matches."""
+
+
+def notebook_fingerprint(path: str | Path) -> str:
+    """Return a content fingerprint used for opt-in offline conflict checks."""
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _write_temporary_notebook(notebook, target: Path) -> Path:
+    fd, temporary_name = tempfile.mkstemp(
+        prefix=f".{target.name}.", suffix=".tmp", dir=target.parent
+    )
+    os.close(fd)
+    temporary_path = Path(temporary_name)
+    try:
+        temporary_path.chmod(stat.S_IMODE(target.stat().st_mode))
+        nbformat.write(notebook, temporary_path)
+    except BaseException:
+        temporary_path.unlink(missing_ok=True)
+        raise
+    return temporary_path
+
+
+def _atomic_replace_notebook(
+    notebook, target: Path, *, expected_fingerprint: str
+) -> None:
+    # Replace the file reached by a symlink, preserving the caller's link.
+    target = target.resolve(strict=True)
+    temporary_path = _write_temporary_notebook(notebook, target)
+    try:
+        if notebook_fingerprint(target) != expected_fingerprint:
+            raise NotebookWriteConflict(f"Notebook changed before replace: {target}")
+        os.replace(temporary_path, target)
+    finally:
+        temporary_path.unlink(missing_ok=True)
 
 
 def convert_to_nbformat_outputs(raw_outputs: list[dict]) -> list:
@@ -66,6 +108,8 @@ def convert_to_nbformat_outputs(raw_outputs: list[dict]) -> list:
 def write_outputs_to_notebook(
     ipynb_path: str,
     cell_results: list[dict],
+    *,
+    expected_fingerprint: str | None = None,
 ) -> str | None:
     """Write execution outputs back to a .ipynb file.
 
@@ -83,15 +127,32 @@ def write_outputs_to_notebook(
     if not path.exists():
         return None
 
+    initial_fingerprint = notebook_fingerprint(path)
+    if expected_fingerprint is not None and initial_fingerprint != expected_fingerprint:
+        raise NotebookWriteConflict(f"Notebook changed before write: {path}")
+
     nb = nbformat.read(path, as_version=4)
 
     for result in cell_results:
         idx = result["cell_index"]
+        cell_id = result.get("cell_id")
+        if cell_id is not None:
+            matching = [
+                index for index, candidate in enumerate(nb.cells)
+                if candidate.get("id") == cell_id
+            ]
+            if not matching:
+                raise NotebookWriteConflict(f"Notebook cell id no longer exists: {cell_id}")
+            idx = matching[0]
         if idx < 0 or idx >= len(nb.cells):
             continue
         cell = nb.cells[idx]
         if cell.cell_type != CellType.CODE:
             continue
+
+        expected_source = result.get("source")
+        if expected_source is not None and cell.source != expected_source:
+            raise NotebookWriteConflict(f"Notebook cell source changed at index {idx}")
 
         cell.outputs = convert_to_nbformat_outputs(result["raw_outputs"])
         if result.get("execution_count") is not None:
@@ -104,5 +165,8 @@ def write_outputs_to_notebook(
                 if isinstance(output, dict) and "transient" in output:
                     del output["transient"]
 
-    nbformat.write(nb, path)
+    if notebook_fingerprint(path) != initial_fingerprint:
+        raise NotebookWriteConflict(f"Notebook changed while preparing write: {path}")
+
+    _atomic_replace_notebook(nb, path, expected_fingerprint=initial_fingerprint)
     return str(path)

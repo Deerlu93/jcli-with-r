@@ -1,5 +1,6 @@
 """jcli serve-cmd — print a Jupyter launch command with env-var token reference."""
 
+import os
 import re
 import shlex
 from enum import Enum
@@ -48,6 +49,11 @@ _SCHEME_PORTS = {"http": 80, "https": 443}
     "--root-dir", default=None, help="Set ServerApp.root_dir (shell-quoted in output)."
 )
 @click.option(
+    "--allow-kernel",
+    multiple=True,
+    help="Kernelspec name to display on this server; repeat for multiple environments.",
+)
+@click.option(
     "--no-browser/--browser",
     "no_browser",
     default=True,
@@ -61,6 +67,7 @@ def serve_cmd(
     port: int | None,
     root_dir: str | None,
     no_browser: bool,
+    allow_kernel: tuple[str, ...],
 ) -> None:
     """Print a copy-pasteable Jupyter launch command that references env-var token.
 
@@ -75,6 +82,14 @@ def serve_cmd(
     jupyter lab --ServerApp.token="$JCLI_JUPYTER_SERVER_TOKEN" \\
         --ServerApp.ip=localhost --ServerApp.port=8888 --no-browser
     """
+    allowed = list(dict.fromkeys(name.lower() for name in allow_kernel))
+    for name in allowed:
+        if not re.fullmatch(r"[a-z0-9._-]+", name):
+            raise click.BadParameter(
+                "Use ASCII letters, digits, '.', '_' or '-' in kernelspec names.",
+                param_hint="--allow-kernel",
+            )
+
     # Confirm token is available without inlining its value
     if ctx.config.token is None:
         emit_error(
@@ -116,8 +131,9 @@ def serve_cmd(
     # Build the shell command string.  Token reference uses double quotes so
     # the shell expands $JCLI_JUPYTER_SERVER_TOKEN at paste time.  Host and
     # port go through shlex.quote as a safety measure; root_dir may have spaces.
+    binary = os.environ.get("JCLI_JUPYTER_BIN", "jupyter")
     parts = [
-        "jupyter",
+        shlex.quote(binary),
         serve_backend,
         '--ServerApp.token="$JCLI_JUPYTER_SERVER_TOKEN"',
         f"--ServerApp.ip={shlex.quote(resolved_host)}",
@@ -128,11 +144,9 @@ def serve_cmd(
     if no_browser:
         parts.append("--no-browser")
 
-    command = " ".join(parts)
-
     # argv_template: structured form without shell quoting, for programmatic use
     argv_template = [
-        "jupyter",
+        binary,
         serve_backend,
         "--ServerApp.token=$JCLI_JUPYTER_SERVER_TOKEN",
         f"--ServerApp.ip={resolved_host}",
@@ -142,6 +156,15 @@ def serve_cmd(
         argv_template.append(f"--ServerApp.root_dir={root_dir}")
     if no_browser:
         argv_template.append("--no-browser")
+
+    if allowed:
+        kernel_args = [
+            f"--KernelSpecManager.allowed_kernelspecs={name}" for name in allowed
+        ] + ["--KernelSpecManager.ensure_native_kernel=False"]
+        parts.extend(shlex.quote(arg) for arg in kernel_args)
+        argv_template.extend(kernel_args)
+
+    command = " ".join(parts)
 
     if ctx.use_json:
         emit(

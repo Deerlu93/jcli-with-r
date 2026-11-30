@@ -30,10 +30,10 @@ def render_no_baseline_diff(
     return diff
 
 
-def locate_conflict_cells(merged_text: str) -> list[int]:
+def locate_conflict_cells(merged_text: str, *, codec=percent) -> list[int]:
     """Return cell indices whose source contains '<<<<<<<' conflict markers."""
     try:
-        parsed = percent.loads(merged_text)
+        parsed = codec.loads(merged_text)
     except Exception:  # noqa: BLE001
         return []
     return [cell.index for cell in parsed.cells if "<<<<<<<" in cell.source]

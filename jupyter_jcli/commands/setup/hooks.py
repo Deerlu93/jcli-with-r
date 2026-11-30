@@ -260,7 +260,8 @@ def _install_or_remove(
         {
             "status": ResponseStatus.OK,
             "path": str(path),
-            "_human": f"Wrote {platform.title()} hooks to {path}",
+            "_human": f"Wrote {platform.title()} hooks to {path}"
+            + ("\nReview project/hook trust with Codex /hooks. This does not install the j-cli skill." if platform == "codex" else ""),
         },
         ctx.use_json,
     )
@@ -272,45 +273,30 @@ def _install_or_remove(
 
 
 def _ensure_codex_feature_flag(path: Path) -> None:
-    """Check that codex_hooks feature flag is enabled in a .codex/config.toml.
+    """Warn only when hooks are explicitly disabled (enabled by default).
 
-    Searches for ``[features]`` section line followed by ``codex_hooks = true``.
-    Prints a warning to stderr if the flag is missing.  Does NOT modify the file.
+    Canonical features.hooks takes precedence over the legacy codex_hooks alias.
+    This advisory check never changes user configuration or hook trust.
     """
-    scope_dir = path.parent
-    config_toml = scope_dir / "config.toml"
-
+    config_toml = path.parent / "config.toml"
     if not config_toml.exists():
+        return
+    flags = {}
+    in_features = False
+    for line in config_toml.read_text(encoding="utf-8").splitlines():
+        stripped = line.split("#", 1)[0].strip()
+        if stripped.startswith("["):
+            in_features = stripped == "[features]"
+        if in_features:
+            match = re.match(r"^(hooks|codex_hooks)\s*=\s*(true|false)\s*$", stripped)
+            if match:
+                flags[match[1]] = match[2] == "true"
+    if not flags.get("hooks", flags.get("codex_hooks", True)):
         click.echo(
-            f"warning: {config_toml} not found — "
-            f"Codex hooks require '[features]\ncodex_hooks = true' in config.toml",
+            f"warning: hooks explicitly disabled in {config_toml}; use "
+            "[features] hooks = true (codex_hooks is a deprecated alias)",
             err=True,
         )
-        return
-
-    text = config_toml.read_text(encoding="utf-8")
-    # Scan for codex_hooks = true under [features] section.
-    # Line-based text scan avoids pulling in a TOML parser for a single check.
-    # Limitation: does not handle multi-line TOML strings containing "[features]"
-    # as literal text.  In practice this is vanishingly rare and the function
-    # only warns (does not block), so the trade-off is acceptable.
-    in_features = False
-    for line in text.splitlines():
-        stripped = line.split("#", 1)[0].strip()  # strip inline comments
-        if stripped == "[features]":
-            in_features = True
-            continue
-        if stripped.startswith("[") and stripped.endswith("]"):
-            in_features = False
-            continue
-        if in_features and re.match(r"^codex_hooks\s*=\s*true\b", stripped):
-            return  # flag found
-
-    click.echo(
-        f"warning: codex_hooks feature flag not enabled in {config_toml} — "
-        f"add '[features]\ncodex_hooks = true' to activate hooks",
-        err=True,
-    )
 
 
 def _resolve_claude_path(scope: str) -> Path:

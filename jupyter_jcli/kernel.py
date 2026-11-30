@@ -11,8 +11,10 @@ from contextlib import contextmanager, suppress
 from uuid import uuid4
 
 from jupyter_kernel_client import KernelClient
-from jupyter_kernel_client.client import output_hook
+from jupyter_kernel_client.client import output_hook  # compatibility re-export
 from jupyter_kernel_client.wsclient import KernelWebSocketClient
+
+from jupyter_jcli.outputs.state import OutputState
 
 _KERNEL_READY_TIMEOUT = 30
 # A failed attach attempt should be abandoned quickly.  The total budget below
@@ -279,7 +281,14 @@ def kernel_connection(server_url: str, token: str | None, kernel_id: str):
 def expression_display_mode(
     kernel: KernelClient, display_mode: str, timeout: float = 10
 ):
-    """Temporarily configure how IPython displays top-level expressions."""
+    """Configure IPython, or retain IRkernel's native MIME display."""
+    from jupyter_jcli.languages.execution import kernel_language
+
+    if kernel_language(kernel) == "r":
+        if display_mode != "last_expr":
+            raise ValueError("IRkernel uses native display; --display-mode is IPython-only")
+        yield
+        return
     state_attr = f"_jcli_ast_node_interactivity_{uuid4().hex}"
     setup_result = execute_with_timeout(
         kernel,
@@ -338,7 +347,7 @@ def execute_with_timeout(
     # caller's deadline. Remove this workaround once upstream raises on expiry.
     client = kernel._manager.client
     deadline = time.monotonic() + timeout
-    outputs: list[dict] = []
+    output_state = OutputState()
     reply: dict | None = None
     idle_seen = False
     timed_out = False
@@ -395,7 +404,7 @@ def execute_with_timeout(
             msg = None
 
         if msg is not None and msg.get("parent_header", {}).get("msg_id") == msg_id:
-            output_hook(outputs, msg)
+            output_state.handle(msg)
             if (
                 msg.get("header", {}).get("msg_type") == "status"
                 and msg.get("content", {}).get("execution_state") == "idle"
@@ -417,6 +426,7 @@ def execute_with_timeout(
                 "Execution deadline expired; the kernel was interrupted and returned to idle"
             )
         if not timed_out and idle_seen and reply is not None:
+            outputs = output_state.snapshot()
             for output in outputs:
                 output.pop("transient", None)
             content = reply["content"]

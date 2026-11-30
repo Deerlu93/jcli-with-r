@@ -69,7 +69,7 @@ _HINT = (
     "`{label}` is intercepted by j-cli. Use j-cli instead:\n"
     "  1. j-cli healthcheck\n"
     "  2. j-cli session list           # reuse an existing session when possible\n"
-    "  3. j-cli session create --kernel <spec> --path <file>   # only if none fits\n"
+    "  3. j-cli session create --kernel <spec> --name <name>   # only if none fits\n"
     "  4. j-cli exec <session_selector> --file <notebook-or-py> [--cell N | --cell N:M | --cell N: | --cell :M]   # 0-indexed slice\n"
     "See the `j-cli` skill for the full workflow."
 )
@@ -247,11 +247,19 @@ _PYTHON_HINT = (
     "a live kernel (the common case), use a j-cli session instead:\n"
     "  1. j-cli healthcheck\n"
     "  2. j-cli session list           # reuse an existing session when possible\n"
-    "  3. j-cli session create --kernel <spec> --path {file}\n"
+    "  3. j-cli session create --kernel <spec> --name {file}\n"
     "  4. j-cli exec <session_selector> --file {file} [--cell N | --cell N:M]\n\n"
     "If you truly need a one-shot script execution (e.g. the file also doubles as\n"
     "a CLI entrypoint), rename the entrypoint so it no longer shadows the notebook\n"
     "pair, or invoke it via `python -m <module>` to make the intent explicit."
+)
+
+
+_R_HINT = (
+    "`Rscript` on `{file}` bypasses its paired notebook `{ipynb}` and the live R kernel.\n"
+    "Use `j-cli session list --no-vars` to find a session, or create one with\n"
+    "`j-cli session create --kernel <r-spec> --path <server-relative-notebook>`, then run\n"
+    "`j-cli exec <session_selector> --file {file}` to preserve state and MIME outputs."
 )
 
 
@@ -314,7 +322,8 @@ def _deny_python_run(
             file_path = cwd_path / file_path
         ipynb = find_paired_ipynb(file_path)
         if ipynb is not None:
-            reason = _PYTHON_HINT.format(
+            template = _R_HINT if file_path.suffix.lower() == ".r" else _PYTHON_HINT
+            reason = template.format(
                 label="python script",
                 file=file_str,
                 ipynb=ipynb.name,
@@ -334,7 +343,7 @@ def _deny_python_run(
 
 _IPYNB_EDIT_DENY_TEMPLATE = (
     "{verb} of `{name}` is not supported — edit notebooks "
-    "via the py:percent round-trip instead:\n"
+    "via the percent round-trip instead:\n"
     "  1. j-cli convert ipynb-to-py {name} {stem}.py\n"
     "  2. Edit {stem}.py{edit_suffix}\n"
     "  3. j-cli convert py-to-ipynb {stem}.py {name}\n"
@@ -343,7 +352,17 @@ _IPYNB_EDIT_DENY_TEMPLATE = (
 
 
 def _ipynb_edit_deny_message(path: Path, *, with_edit_tool: bool) -> str:
-    return _IPYNB_EDIT_DENY_TEMPLATE.format(
+    template = _IPYNB_EDIT_DENY_TEMPLATE
+    if path.exists():
+        import json
+        try:
+            metadata = json.loads(path.read_text(encoding="utf-8")).get("metadata", {})
+            language = metadata.get("kernelspec", {}).get("language") or metadata.get("language_info", {}).get("name", "")
+        except (OSError, ValueError, AttributeError):
+            language = ""
+        if str(language).lower() == "r":
+            template = template.replace("ipynb-to-py", "ipynb-to-r").replace("py-to-ipynb", "r-to-ipynb").replace("{stem}.py", "{stem}.R")
+    return template.format(
         verb="Direct Edit/Write" if with_edit_tool else "apply_patch",
         name=path.name,
         stem=path.stem,
@@ -495,11 +514,13 @@ def _deny_notebook_edit(tool_name: str, log: HookDebugLogger) -> HookOutcome:
 
     reason = (
         "NotebookEdit is disabled in this project — edit notebooks via the "
-        "py:percent round-trip instead:\n"
+        "Python or R percent round-trip instead:\n"
         "  1. j-cli convert ipynb-to-py <nb.ipynb> <nb.py>\n"
-        "  2. Edit <nb.py> with Edit/Write\n"
+        "     R: j-cli convert ipynb-to-r <nb.ipynb> <nb.R>\n"
+        "  2. Edit the text pair with Edit/Write\n"
         "  3. j-cli convert py-to-ipynb <nb.py> <nb.ipynb>\n"
-        "(The paired `.py` round-trip preserves outputs and keeps the pair "
+        "     R: j-cli convert r-to-ipynb <nb.R> <nb.ipynb>\n"
+        "(The paired text round-trip preserves outputs and keeps the pair "
         "in sync via `pair-drift-guard-pre`.)"
     )
     _emit_decision(
@@ -614,7 +635,7 @@ def _sync_drift_post_multi(file_paths: list[str], log: HookDebugLogger) -> HookO
     "include_globs",
     multiple=True,
     metavar="GLOB",
-    help="Only process .py files matching this glob (repeatable).",
+    help="Only process Python or R scripts matching this glob (repeatable).",
 )
 @click.option(
     "--debug",

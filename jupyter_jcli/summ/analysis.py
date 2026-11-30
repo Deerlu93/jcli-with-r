@@ -21,8 +21,9 @@ def build_summary_data(
         change.new_index: change for change in changes if change.new_index is not None
     }
     cells = []
+    language = (parsed.kernel_language or parsed.notebook.metadata.get("language_info", {}).get("name", "python")).lower()
     for cell in parsed.cells:
-        cell_data = _summarize_cell(cell)
+        cell_data = _summarize_cell(cell, language)
         if change := changed_current.get(cell.index):
             cell_data["change"] = change.kind.value
             if change.old_index is not None:
@@ -34,11 +35,11 @@ def build_summary_data(
         "cell_count": len(parsed.cells),
         "kernel": parsed.kernel_name,
         "cells": cells,
-        "changes": [_serialize_change(change) for change in changes],
+        "changes": [_serialize_change(change, language) for change in changes],
     }
 
 
-def _serialize_change(change: CellChange) -> dict:
+def _serialize_change(change: CellChange, language: str = "python") -> dict:
     data = {
         "kind": change.kind.value,
         "old_index": change.old_index,
@@ -46,11 +47,11 @@ def _serialize_change(change: CellChange) -> dict:
         "current_insertion_index": change.current_insertion_index,
     }
     if change.old_cell is not None:
-        data["old_cell"] = _summarize_cell(change.old_cell)
+        data["old_cell"] = _summarize_cell(change.old_cell, language)
     return data
 
 
-def _summarize_cell(cell: Cell) -> dict:
+def _summarize_cell(cell: Cell, language: str = "python") -> dict:
     preview, preview_truncated = _truncate_text(
         _first_nonempty_line(cell.source) or "",
         _MAX_SOURCE_PREVIEW_CHARS,
@@ -67,8 +68,15 @@ def _summarize_cell(cell: Cell) -> dict:
         data["source_end_line"] = cell.source_end_line
     if len(cell.source) <= _MAX_SOURCE_PREVIEW_CHARS:
         data["source"] = cell.source
+    if language == "r":
+        data["cell_id"] = cell.cell_id
     if cell.cell_type == CellType.CODE:
-        data.update(_summarize_python(cell.source))
+        if language == "r":
+            from jupyter_jcli.r_kernel.summary.analysis import summarize_r
+
+            data.update(summarize_r(cell.source))
+        else:
+            data.update(_summarize_python(cell.source))
     elif cell.cell_type == CellType.MARKDOWN:
         data["first_nonempty_line"] = preview
     return data

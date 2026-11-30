@@ -3,13 +3,14 @@
 import click
 
 from jupyter_jcli.cli import CliContext, pass_ctx
+from jupyter_jcli.kernel import ExecutionTimeout, KernelInterruptFailed
 from jupyter_jcli.output import emit, emit_error
+from jupyter_jcli.r_kernel.variables.inspection import RInspectionError
 from jupyter_jcli.session_selector import SessionSelectorError
 
 _ORDERING_NOTE = (
-    "NOTE: variables are returned in first-definition order (CPython dict insertion "
-    "order). Re-assigning a variable does NOT move it to the end; only "
-    "'del x; x = ...' does. Do not infer recency from position in the list."
+    "NOTE: ordering depends on the backend; R and shell fallback sort names. "
+    "Do not infer recency from position in the list."
 )
 _MTIME_NOTE = (
     "NOTE: the Jupyter debug protocol does not expose per-variable last-modified "
@@ -35,6 +36,20 @@ _MTIME_NOTE = (
     ),
 )
 @click.option(
+    "--start",
+    type=click.IntRange(min=1),
+    default=None,
+    help="First row or child (1-based; default 1 when paging). R only; requires --name.",
+)
+@click.option(
+    "--limit",
+    type=click.IntRange(min=1, max=1000),
+    default=None,
+    help="Rows or children per page (default 100, maximum 1000). R only; requires --name.",
+)
+@click.option("--children", is_flag=True, help="List direct R slots or list elements; --start/--limit page children.")
+@click.option("--path", multiple=True, help="Repeat slot:NAME, name:NAME or index:INTEGER to select a nested R object.")
+@click.option(
     "--timeout",
     default=10,
     type=float,
@@ -42,7 +57,15 @@ _MTIME_NOTE = (
 )
 @pass_ctx
 def vars_cmd(
-    ctx: CliContext, session_selector: str, name: str | None, rich: bool, timeout: float
+    ctx: CliContext,
+    session_selector: str,
+    name: str | None,
+    rich: bool,
+    timeout: float,
+    start: int | None = None,
+    limit: int | None = None,
+    children: bool = False,
+    path: tuple[str, ...] = (),
 ):
     """Inspect variables in a session selected by ID, short ID, or name.
 
@@ -52,9 +75,8 @@ def vars_cmd(
     \b
     Ordering caveat
     ---------------
-    Variables are returned in first-definition order (CPython dict insertion
-    order).  Re-assigning a variable does NOT move it to the end; only
-    "del x; x = ..." does.  Do not infer recency from position.
+    Ordering depends on the backend; R and shell fallback sort names.
+    Do not infer recency from position.
 
     \b
     No mtime
@@ -70,9 +92,14 @@ def vars_cmd(
     command is used (source=VariableSource.DAP).  Otherwise a shell-channel
     code snippet is executed as a fallback (source=VariableSource.FALLBACK).
     """
+    if (children or path) and not name:
+        emit_error("PARSE_ERROR", "--children/--path require --name", ctx.use_json)
+        return
     if rich and not name:
         emit_error("PARSE_ERROR", "--rich requires --name", ctx.use_json)
         return
+    if (start is not None or limit is not None) and not name:
+        emit_error("PARSE_ERROR", "--start/--limit require --name", ctx.use_json)
 
     # Resolve kernel
     try:
@@ -102,10 +129,25 @@ def vars_cmd(
             ctx.config.server_url, ctx.config.token, kernel_id
         ) as kernel:
             if name:
-                result = inspect_variable(kernel, name, rich=rich, timeout=timeout)
+                paging = (
+                    {}
+                    if start is None and limit is None
+                    else {"start": start, "limit": limit}
+                )
+                if children or path:
+                    paging.update(children=children, path=path)
+                result = inspect_variable(
+                    kernel, name, rich=rich, timeout=timeout, **paging
+                )
             else:
                 result = list_variables(kernel, timeout=timeout)
 
+    except RInspectionError as e:
+        emit_error(e.code, str(e), ctx.use_json)
+    except ExecutionTimeout as e:
+        emit_error("TIMEOUT", str(e), ctx.use_json)
+    except KernelInterruptFailed as e:
+        emit_error("INTERRUPT_FAILED", str(e), ctx.use_json)
     except VariablesUnavailable as e:
         emit_error("VARS_UNSUPPORTED", str(e), ctx.use_json)
         return
@@ -181,6 +223,36 @@ def _emit_single(
         f"value: {result['value']!s}",
         f"source: {result['source'].value}",
     ]
+    for key in ("class", "dim", "length", "size_bytes"):
+        if key in result:
+            label = "size_bytes (R estimate)" if key == "size_bytes" else key
+            lines.append(f"{label}: {result[key]}")
+    if "path" in result:
+        lines.append("path: " + " / ".join(result["path"]))
+    if "children" in result:
+        page = result["children"]
+        lines.append(f"children: start={page['start']}, returned={len(page['items'])}, total={page['total']}")
+        lines.append("PATH\tTYPE\tCLASS\tVALUE")
+        for item in page["items"]:
+            cells = [item["path"], item["type"], ", ".join(item["class"]), item["value"]]
+            lines.append("\t".join(str(value).replace("\n", "\\n").replace("\t", "\\t") for value in cells))
+    if "page" in result:
+        page = result["page"]
+        lines.append(
+            f"page: start={page['start']}, returned={len(page['rows'])}, total={page['total_rows']}"
+        )
+        lines.append("ROW\t" + "\t".join(column["name"] for column in page["columns"]))
+        for row_name, row in zip(page["row_names"], page["rows"]):
+            lines.append(
+                str(row_name)
+                + "\t"
+                + "\t".join(
+                    "NA"
+                    if v is None
+                    else str(v).replace("\n", "\\n").replace("\t", "\\t")[:80]
+                    for v in row
+                )
+            )
     if "data" in result:
         mimetypes = list(result["data"].keys())
         lines.append(f"mimetypes: {', '.join(mimetypes)}")

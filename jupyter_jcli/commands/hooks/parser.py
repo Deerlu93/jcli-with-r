@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import functools
 import re
+from pathlib import Path
 from dataclasses import dataclass
 
 # ---------------------------------------------------------------------------
@@ -306,6 +307,16 @@ def extract_script_target(sc: SimpleCommand) -> str | None:
       arg ending in ``.py`` is the target.
     * ``./foo.py`` — direct shebang execution via the command name itself.
     """
+    if Path(sc.name).name == "Rscript":
+        for arg in sc.args:
+            if arg in {"-e", "--"}:
+                return None
+            if arg.startswith("-"):
+                continue
+            return arg if Path(arg).suffix.lower() == ".r" else None
+        return None
+    if sc.name.startswith("./") and Path(sc.name).suffix.lower() == ".r":
+        return sc.name
     if re.fullmatch(r"python\d*(?:\.\d+)?", sc.name):
         for a in sc.args:
             if a.startswith("-"):

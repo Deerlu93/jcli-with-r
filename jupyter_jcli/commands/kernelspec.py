@@ -37,7 +37,7 @@ def list_specs(ctx: CliContext):
 @click.argument("path", type=click.Path(exists=True, dir_okay=False))
 @pass_ctx
 def inspect_file(ctx: CliContext, path: str):
-    """Inspect kernel metadata declared by a .py or .ipynb file."""
+    """Inspect kernel metadata declared by a Python script, R script, or notebook."""
     try:
         from jupyter_jcli.parser import parse_file
 
@@ -46,7 +46,8 @@ def inspect_file(ctx: CliContext, path: str):
             "path": path,
             "kernel_name": parsed.kernel_name,
             "kernel_display_name": parsed.kernel_display_name,
-            "kernel_language": parsed.kernel_language,
+            "kernel_language": parsed.kernel_language
+            or parsed.notebook.metadata.get("language_info", {}).get("name"),
         }
         if ctx.use_json:
             emit(data, use_json=True)

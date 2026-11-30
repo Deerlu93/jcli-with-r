@@ -1,0 +1,34 @@
+name: Pixi development environment
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-r:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: prefix-dev/setup-pixi@v0.10.2
+        with:
+          pixi-version: v0.59.0
+          environments: test
+          locked: true
+      - name: Bootstrap and verify repeatability
+        run: |
+          pixi run --locked -e test bootstrap
+          pixi run --locked -e test bootstrap
+      - name: Full regression including required R workflows
+        run: pixi run --locked -e test test --require-ir
+      - name: Build distributions
+        run: pixi run --locked -e test build
+      - name: Install wheel outside the source tree
+        run: pixi run --locked -e test uv run --no-sync python scripts/check_distribution.py
+      - name: Lockfiles remain unchanged
+        run: git diff --exit-code -- pixi.lock uv.lock

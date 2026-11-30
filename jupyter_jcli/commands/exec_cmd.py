@@ -10,7 +10,6 @@ import click
 from jupyter_jcli._enums import ResponseStatus
 from jupyter_jcli.cli import CliContext, pass_ctx
 from jupyter_jcli.executor import format_outputs_human, process_outputs
-from jupyter_jcli.notebook_writer import write_outputs_to_notebook
 from jupyter_jcli.output import emit, emit_error
 from jupyter_jcli.session_selector import SessionSelectorError
 
@@ -22,7 +21,7 @@ if TYPE_CHECKING:
 @click.argument("session_selector", metavar="SESSION_SELECTOR")
 @click.option("--code", "-c", default=None, help="Code to execute directly")
 @click.option(
-    "--file", "-f", "file_path", default=None, help="Path to .py or .ipynb file"
+    "--file", "-f", "file_path", default=None, help="Path to .py, .R/.r or .ipynb file"
 )
 @click.option("--cell", default=None, help="Cell spec: 3, 3:7, 3:, :5 (0-indexed)")
 @click.option(
@@ -98,6 +97,9 @@ def _exec_code(
         raw_outputs = result.get("outputs", [])
         outputs = process_outputs(raw_outputs)
 
+        if result.get("status") != "ok":
+            emit_error("EXECUTION_ERROR", format_outputs_human(outputs), ctx.use_json)
+
         if ctx.use_json:
             emit({"status": ResponseStatus.OK, "outputs": outputs}, use_json=True)
         else:
@@ -135,7 +137,6 @@ def _exec_file(
             display_mode,
             timeout,
             on_cell=lambda event: _emit_file_cell_result(ctx, event),
-            writeback=write_outputs_to_notebook,
         )
         if ctx.use_json:
             summary_data = {"cells_executed": summary.cells_executed}

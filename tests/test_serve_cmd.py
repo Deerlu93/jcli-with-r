@@ -1,12 +1,59 @@
 """Tests for `j-cli serve-cmd`."""
 
 import json
+import shlex
 
 import pytest
 from click.testing import CliRunner
 
 from jupyter_jcli.cli import main
 from jupyter_jcli.commands.serve_cmd import ServeBackend
+
+
+def test_kernel_allowlist_matches_traitlets_and_shell():
+    from jupyter_client.kernelspec import KernelSpecManager
+    from traitlets.config import Application
+
+    runner = CliRunner()
+    result = runner.invoke(
+        main,
+        [
+            "-j",
+            "serve-cmd",
+            "--serve-backend",
+            "server",
+            "--allow-kernel",
+            "IR",
+            "--allow-kernel",
+            "python3",
+            "--allow-kernel",
+            "ir",
+        ],
+        env=_DEFAULT_ENV,
+    )
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.output)
+    assert shlex.split(data["command"]) == data["argv_template"]
+    args = [
+        arg for arg in data["argv_template"] if arg.startswith("--KernelSpecManager.")
+    ]
+    app = Application()
+    app.classes = [KernelSpecManager]
+    app.parse_command_line(args)
+    manager = KernelSpecManager(config=app.config)
+    assert manager.allowed_kernelspecs == {"ir", "python3"}
+    assert manager.ensure_native_kernel is False
+    assert len(args) == 3
+    default = _invoke(runner, ["--serve-backend", "server"])
+    assert "KernelSpecManager" not in default.output
+
+
+@pytest.mark.parametrize("name", ["", "ir python3", "ir;echo", "$(whoami)", "ir\n"])
+def test_kernel_allowlist_rejects_invalid_names(name):
+    result = _invoke(CliRunner(), ["--serve-backend", "server", "--allow-kernel", name])
+    assert result.exit_code == 2
+    assert "--allow-kernel" in result.output
+
 
 # ---------------------------------------------------------------------------
 # ServeBackend enum behaviour

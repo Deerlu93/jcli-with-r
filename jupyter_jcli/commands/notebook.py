@@ -10,7 +10,7 @@ import click
 from jupyter_jcli import pair_baseline
 from jupyter_jcli._enums import ResponseStatus
 from jupyter_jcli.diff import CellChange, align_cells
-from jupyter_jcli.formats import percent
+from jupyter_jcli.formats import text_codec
 from jupyter_jcli.formats.model import Cell, ParsedFile
 from jupyter_jcli.output import emit, emit_error
 from jupyter_jcli.parser import find_pair, parse_cell_spec, parse_file
@@ -46,7 +46,7 @@ def summary(ctx: CliContext, file_path: str) -> None:
 )
 @click.pass_obj
 def map_cells(ctx: CliContext, file_path: str) -> None:
-    """Map cells between a paired Python file and notebook."""
+    """Map cells between a paired Python or R script and notebook."""
     source_path = Path(file_path)
     paired_path = find_pair(source_path)
     if paired_path is None:
@@ -64,7 +64,7 @@ def map_cells(ctx: CliContext, file_path: str) -> None:
         py_parsed = parse_file(str(py_path))
         ipynb_parsed = parse_file(str(ipynb_path))
         baseline_text = pair_baseline.read_baseline(py_path)
-        baseline = percent.loads(baseline_text) if baseline_text is not None else None
+        baseline = text_codec(py_path).loads(baseline_text) if baseline_text is not None else None
     except Exception as error:  # noqa: BLE001 - report mapping failures uniformly
         emit_error("NOTEBOOK_MAP_FAILED", str(error), ctx.use_json)
         return
@@ -145,9 +145,13 @@ def _build_map_data(
         _serialize_mapping(change, py_baseline, ipynb_baseline)
         for change in align_cells(py_parsed, ipynb_parsed)
     ]
+    if py_path.suffix.lower() == ".r":
+        for cell in cells:
+            for key in ("index", "baseline_index", "change"):
+                cell[f"text_{key}"] = cell.pop(f"python_{key}")
     return {
         "status": ResponseStatus.OK,
-        "python_path": str(py_path.resolve()),
+        ("text_path" if py_path.suffix.lower() == ".r" else "python_path"): str(py_path.resolve()),
         "notebook_path": str(ipynb_path.resolve()),
         "baseline_available": baseline is not None,
         "cells": cells,
@@ -203,8 +207,9 @@ def _serialize_mapping(
 
 
 def _format_map_human(data: dict) -> str:
+    text_key = "text" if "text_path" in data else "python"
     lines = [
-        f"python={data['python_path']}",
+        f"{text_key}={data[text_key + '_path']}",
         f"notebook={data['notebook_path']}",
         f"baseline={'yes' if data['baseline_available'] else 'no'}",
     ]
@@ -212,13 +217,13 @@ def _format_map_human(data: dict) -> str:
         lines.append(
             " ".join(
                 (
-                    f"py={cell['python_index']}",
+                    f"{'py' if text_key == 'python' else 'text'}={cell[text_key + '_index']}",
                     f"ipynb={cell['notebook_index']}",
                     f"id={cell['cell_id']}",
                     f"lines={cell['source_start_line']}-{cell['source_end_line']}",
                     f"alignment={cell['alignment']}",
                     f"change={cell['change']}",
-                    f"baseline={cell['python_change']}/{cell['notebook_change']}",
+                    f"baseline={cell[text_key + '_change']}/{cell['notebook_change']}",
                 )
             )
         )

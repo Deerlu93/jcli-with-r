@@ -55,20 +55,47 @@ def session():
     """Manage Jupyter sessions."""
 
 
+@session.command("ensure")
+@click.argument("notebook", type=click.Path(dir_okay=False))
+@pass_ctx
+def ensure(ctx: CliContext, notebook: str):
+    """Reuse or create the session for a project-bound notebook."""
+    from jupyter_jcli.project import ensure as ensure_session
+    try:
+        emit(ensure_session(notebook, ctx.config.server_url, ctx.server, token=ctx.config.token), ctx.use_json)
+    except Exception as exc:
+        emit_error("SESSION_ENSURE_FAILED", str(exc), ctx.use_json)
+
+
 @session.command("create")
 @click.option("--kernel", "-k", required=True, help="Kernel spec name")
 @click.option("--name", "-n", default=None, help="Session name")
+@click.option(
+    "--path",
+    default=None,
+    help="Notebook path relative to the server root; reuse a matching session. Defaults name to path.",
+)
 @pass_ctx
-def create(ctx: CliContext, kernel: str, name: str | None):
+def create(ctx: CliContext, kernel: str, name: str | None, path: str | None):
     """Create a new session with the given kernel."""
     try:
         active_sessions = ctx.server.list_sessions()
-        info = ctx.server.create_session(kernel, name)
-        info = with_session_selectors([*active_sessions, info])[-1]
+        info = (
+            ctx.server.create_session(kernel, name, path=path)
+            if path is not None
+            else ctx.server.create_session(kernel, name)
+        )
+        reused = info.get("reused", False) or any(
+            s["session_id"] == info["session_id"] for s in active_sessions
+        )
+        others = [s for s in active_sessions if s["session_id"] != info["session_id"]]
+        info = with_session_selectors([*others, info])[-1]
+        action = "Reused" if reused else "Created"
         emit(
             {
                 **info,
-                "_human": f"Created session {info['session_selector']} (kernel: {info['kernel_id']}, spec: {info['kernel_name']})",
+                "reused": reused,
+                "_human": f"{action} session {info['session_selector']} (kernel: {info['kernel_id']}, spec: {info['kernel_name']}, name: {info.get('name', '')}, path: {info.get('path', '')})",
             },
             use_json=ctx.use_json,
         )
@@ -132,16 +159,16 @@ def list_sessions(ctx: CliContext, skip_vars: bool, force_vars: bool):
 
             if fetch_vars:
                 header = (
-                    f"{'SESSION':<12} {'KERNEL':<20} {'STATE':<10} "
-                    f"{'NAME':<20} {'VARS'}"
+                    f"{'SESSION':<12} {'KERNEL_ID':<40} {'KERNEL':<20} {'STATE':<10} "
+                    f"{'NAME':<20} {'PATH':<30} {'VARS'}"
                 )
                 lines = [header]
                 for s in sessions:
                     preview = s.get("vars_preview", {})
                     vars_col = _format_vars_preview(preview)
                     lines.append(
-                        f"{s['session_selector']:<12} {s['kernel_name']:<20} "
-                        f"{s['kernel_state']:<10} {s['name']:<20} {vars_col}"
+                        f"{s['session_selector']:<12} {s['kernel_id']:<40} {s['kernel_name']:<20} "
+                        f"{s['kernel_state']:<10} {s['name']:<20} {s.get('path', ''):<30} {vars_col}"
                     )
                 lines.append("")
                 lines.append(
@@ -155,13 +182,13 @@ def list_sessions(ctx: CliContext, skip_vars: bool, force_vars: bool):
             else:
                 header = (
                     f"{'SESSION':<12} {'KERNEL_ID':<40} "
-                    f"{'KERNEL':<20} {'STATE':<10} {'NAME':<20}"
+                    f"{'KERNEL':<20} {'STATE':<10} {'NAME':<20} {'PATH'}"
                 )
                 lines = [header]
                 for s in sessions:
                     lines.append(
                         f"{s['session_selector']:<12} {s['kernel_id']:<40} "
-                        f"{s['kernel_name']:<20} {s['kernel_state']:<10} {s['name']:<20}"
+                        f"{s['kernel_name']:<20} {s['kernel_state']:<10} {s['name']:<20} {s.get('path', '')}"
                     )
 
             emit({"_human": "\n".join(lines)}, use_json=False)

@@ -9,8 +9,13 @@ from pathlib import Path
 
 from jupyter_jcli._enums import CellType, ResponseStatus
 from jupyter_jcli.executor import process_outputs
-from jupyter_jcli.notebook_writer import write_outputs_to_notebook
+from jupyter_jcli.notebook_writer import (
+    NotebookWriteConflict,
+    notebook_fingerprint,
+    write_outputs_to_notebook,
+)
 from jupyter_jcli.parser import ipynb_path_for_py, parse_cell_spec, parse_file
+from jupyter_jcli.languages.execution import check_file_language
 
 
 class NoCodeCellsError(ValueError):
@@ -74,7 +79,10 @@ def _select_cells(parsed, cell_spec: str | None):
 def _prepare_notebook(parsed, file_path: str) -> tuple[str | None, str | None]:
     ipynb_path = parsed.paired_ipynb
     notebook_created = None
-    if ipynb_path is None and parsed.is_py_percent and file_path.endswith(".py"):
+    if ipynb_path is None and (
+        (parsed.is_py_percent and file_path.endswith(".py"))
+        or parsed.text_format == "r:percent"
+    ):
         from jupyter_jcli.formats import ipynb
 
         target = ipynb_path_for_py(Path(file_path))
@@ -104,24 +112,54 @@ def execute_file(
     the context managers to restore the kernel state before the caller maps the
     error to a CLI response.
     """
-    from jupyter_jcli.kernel import (
-        execute_with_timeout,
-        expression_display_mode,
-        kernel_connection,
-    )
+    from jupyter_jcli.kernel import kernel_connection
 
     parsed = parse_file(file_path)
     selected = _select_cells(parsed, cell_spec)
-    ipynb_path, notebook_created = _prepare_notebook(parsed, file_path)
 
-    if writeback is None:
-        writeback = write_outputs_to_notebook
+    with kernel_connection(server_url, token, kernel_id) as kernel:
+        check_file_language(
+            kernel,
+            parsed.kernel_language
+            or parsed.notebook.metadata.get("language_info", {}).get("name"),
+        )
+        ipynb_path, notebook_created = _prepare_notebook(parsed, file_path)
+        expected_fingerprint = (
+            notebook_fingerprint(ipynb_path) if ipynb_path is not None else None
+        )
+        return _execute_cells(
+            kernel,
+            parsed,
+            selected,
+            file_path,
+            display_mode,
+            timeout,
+            on_cell,
+            writeback,
+            ipynb_path,
+            notebook_created,
+            expected_fingerprint,
+        )
+
+
+def _execute_cells(
+    kernel,
+    parsed,
+    selected,
+    file_path,
+    display_mode,
+    timeout,
+    on_cell,
+    writeback,
+    ipynb_path,
+    notebook_created,
+    expected_fingerprint,
+):
+    from jupyter_jcli.kernel import execute_with_timeout, expression_display_mode
 
     cells_executed = 0
     last_notebook_updated = None
-
     with (
-        kernel_connection(server_url, token, kernel_id) as kernel,
         expression_display_mode(kernel, display_mode, timeout=10),
     ):
         deadline = time.monotonic() + timeout if timeout is not None else None
@@ -136,16 +174,21 @@ def execute_file(
                 remaining = 10
 
             result = execute_with_timeout(kernel, cell.source, timeout=remaining)
+            raw_outputs = result.get("outputs", [])
+            outputs = process_outputs(raw_outputs)
             execution_status = (
                 ResponseStatus.OK
                 if result.get("status") == "ok"
                 else ResponseStatus.ERROR
             )
-            raw_outputs = result.get("outputs", [])
-            outputs = process_outputs(raw_outputs)
 
             cell_result = {
                 "cell_index": cell.index,
+                "cell_id": cell.cell_id,
+                # Text pairs may differ cosmetically from their notebook cell
+                # (for example quote style), so source identity is authoritative
+                # only when executing the notebook document itself.
+                "source": cell.source if file_path.endswith(".ipynb") else None,
                 "source_preview": cell.source[:80].replace("\n", " "),
                 "outputs": outputs,
                 "raw_outputs": raw_outputs,
@@ -154,9 +197,23 @@ def execute_file(
 
             notebook_updated = None
             if ipynb_path:
-                notebook_updated = writeback(ipynb_path, [cell_result])
+                if not Path(ipynb_path).exists():
+                    current_fingerprint = None
+                else:
+                    current_fingerprint = notebook_fingerprint(ipynb_path)
+                if current_fingerprint != expected_fingerprint:
+                    raise NotebookWriteConflict(
+                        f"Notebook changed during execution: {ipynb_path}"
+                    )
+                if writeback is None:
+                    notebook_updated = write_outputs_to_notebook(
+                        ipynb_path, [cell_result], expected_fingerprint=expected_fingerprint
+                    )
+                else:
+                    notebook_updated = writeback(ipynb_path, [cell_result])
                 if notebook_updated is None:
                     raise RuntimeError(f"Notebook writeback failed: {ipynb_path}")
+                expected_fingerprint = notebook_fingerprint(ipynb_path)
                 last_notebook_updated = notebook_updated
 
             event = FileCellEvent(

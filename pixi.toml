@@ -1,0 +1,40 @@
+[workspace]
+name = "jcli-r-development"
+channels = ["conda-forge"]
+platforms = ["osx-arm64", "linux-64"]
+requires-pixi = ">=0.59.0"
+
+[dependencies]
+python = "3.12.*"
+uv = ">=0.8,<1"
+nodejs = "24.*"
+# This is our development/test baseline, not a user-facing R restriction.
+r-base = ">=4.5,<4.6"
+r-irkernel = "==1.3.2"
+r-irdisplay = "*"
+r-repr = "*"
+
+[activation.env]
+UV_PYTHON_DOWNLOADS = "never"
+
+[feature.dev.activation.env]
+UV_PROJECT_ENVIRONMENT = ".venv/dev"
+
+[feature.test.activation.env]
+UV_PROJECT_ENVIRONMENT = ".venv/test"
+
+[environments]
+dev = { features = ["dev"], solve-group = "shared" }
+test = { features = ["test"], solve-group = "shared" }
+
+[tasks]
+sync-python = { cmd = 'uv sync --locked --extra test --extra r-formats --python "$CONDA_PREFIX/bin/python" --no-python-downloads', description = "Install locked Python dependencies into the selected environment" }
+bootstrap = { cmd = "uv run --no-sync python scripts/bootstrap_environment.py", depends-on = ["sync-python"], description = "Check interpreters and register project-local Python/R kernels" }
+smoke = { cmd = "uv run --no-sync python scripts/smoke_kernels.py", description = "Exercise real Python/R kernels through a temporary Jupyter Server" }
+serve = { cmd = "uv run --no-sync python -m jupyter_server --no-browser --ip=127.0.0.1", description = "Start the development Jupyter Server" }
+build = { cmd = "uv build", description = "Build wheel and source distribution" }
+test-r = { cmd = "uv run --no-sync pytest tests/r_kernel --require-ir -ra", description = "Run real IRkernel acceptance workflows" }
+
+[tasks.test]
+description = "Prepare the project font cache and run the complete upstream suite"
+cmd = "uv run --no-sync python scripts/run_tests.py"

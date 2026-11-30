@@ -97,14 +97,14 @@ class TestCodexInstall:
         settings = _read_json(tmp_path / ".codex" / "hooks.json")
         assert _count_hooks(settings) == 4
 
-    def test_warns_when_config_toml_missing(self, tmp_path, monkeypatch):
+    def test_defaults_enabled_without_config(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
         runner = CliRunner()
         result = _invoke(runner, ["--local"])
         assert result.exit_code == 0
-        assert "codex_hooks" in result.stderr
+        assert "codex_hooks" not in result.stderr
 
-    def test_warns_when_feature_flag_missing(self, tmp_path, monkeypatch):
+    def test_defaults_enabled_without_feature_flag(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
         codex_dir = tmp_path / ".codex"
         codex_dir.mkdir()
@@ -114,7 +114,7 @@ class TestCodexInstall:
         runner = CliRunner()
         result = _invoke(runner, ["--local"])
         assert result.exit_code == 0
-        assert "codex_hooks" in result.stderr
+        assert "codex_hooks" not in result.stderr
 
     def test_no_warning_when_feature_flag_present(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
@@ -226,3 +226,15 @@ class TestCodexJsonOutput:
         assert result.exit_code == 0
         data = json.loads(result.stdout)
         assert data["status"] == "ok"
+
+
+def test_canonical_hooks_flag_overrides_legacy(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    directory = tmp_path / ".codex"
+    directory.mkdir()
+    config = directory / "config.toml"
+    runner = CliRunner()
+    config.write_text("[features]\nhooks = true\ncodex_hooks = false\n")
+    assert "disabled" not in _invoke(runner, []).stderr
+    config.write_text("[features]\nhooks = false\ncodex_hooks = true\n")
+    assert "disabled" in _invoke(runner, []).stderr

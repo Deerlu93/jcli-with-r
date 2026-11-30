@@ -491,3 +491,20 @@ class TestPreCommitPairSyncDebug:
         assert len(logs) == 1
         data = _json.loads(logs[0].read_text())
         assert data["hook"] == "pre-commit-pair-sync"
+
+
+def test_r_drift_reports_r_conversion_commands(git_repo, monkeypatch):
+    monkeypatch.chdir(git_repo)
+    text = git_repo / "my analysis.R"
+    text.write_text("# %%\nx <- 1\n\n# %%\nx + 1\n")
+    notebook = nbformat.v4.new_notebook(
+        cells=[nbformat.v4.new_code_cell("x <- 99")],
+        metadata={"kernelspec": {"name": "ir", "display_name": "R", "language": "R"}},
+    )
+    nbformat.write(notebook, git_repo / "my analysis.ipynb")
+    _git(git_repo, "git", "add", text.name)
+
+    result = _invoke(CliRunner())
+    assert result.exit_code == 1
+    assert "ipynb-to-r 'my analysis.ipynb' 'my analysis.R'" in result.stderr
+    assert "r-to-ipynb 'my analysis.R' 'my analysis.ipynb'" in result.stderr
