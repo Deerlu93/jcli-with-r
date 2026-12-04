@@ -13,7 +13,7 @@ The [jcli-jupyter branch](https://github.com/Deerlu93/jcli-with-r/tree/jcli-jupy
 Install the stable version with uv and Python 3.10+:
 
 ```sh
-uv tool install 'git+https://github.com/Deerlu93/jcli-with-r.git@v0.11.2'
+uv tool install 'git+https://github.com/Deerlu93/jcli-with-r.git@v0.11.3'
 j-cli --version
 ```
 

@@ -523,6 +523,38 @@ def _event_name(out: dict | None) -> str | None:
 class TestPairDriftGuardPost:
     """Tests for pair-drift-guard-post (PostToolUse)."""
 
+    @pytest.mark.parametrize("filename", ["nb.py", "nb.dummy.py", "nb.R", "nb.r"])
+    def test_dsh_post_syncs_supported_text_pairs(self, git_repo, filename):
+        from tests.helpers import make_py_text
+
+        path = git_repo / filename
+        is_r = path.suffix.lower() == ".r"
+        before, after = ("x <- 1", "x <- 2") if is_r else ("x = 1", "x = 2")
+        source = f"# %%\n{before}\n" if is_r else make_py_text(before)
+        path.write_text(source, encoding="utf-8")
+        notebook = git_repo / "nb.ipynb"
+        runner = CliRunner()
+        convert = "r-to-ipynb" if is_r else "py-to-ipynb"
+        converted = runner.invoke(main, ["convert", convert, str(path), str(notebook)])
+        assert converted.exit_code == 0, converted.output
+        edited_source = path.read_text(encoding="utf-8").replace(before, after)
+        path.write_text(edited_source, encoding="utf-8")
+
+        edited = runner.invoke(
+            main,
+            ["_hooks", "pair-drift-guard-post", "--platform", "dsh"],
+            input=json.dumps({
+                "tool_name": "edit",
+                "cwd": str(git_repo),
+                "tool_input": {"file_path": filename},
+            }),
+        )
+
+        assert edited.exit_code == 0, edited.output
+        assert "Auto-synced" in _additional_context(json.loads(edited.stdout))
+        cells = nbformat.read(notebook, as_version=4).cells
+        assert [cell.source for cell in cells if cell.source.strip()] == [after]
+
     def test_in_sync_after_edit_is_silent(self, tmp_path):
         """Agent edits py, pair stays in sync -> no output."""
         py, _ipynb = _make_pair(tmp_path, ["x = 1"], ["x = 1"])

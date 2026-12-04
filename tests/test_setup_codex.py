@@ -88,14 +88,33 @@ class TestCodexInstall:
                     commands.append(entry.get("command", ""))
         assert len(commands) == 4
         assert all(" --platform codex" in command for command in commands)
+        assert [command for command in commands if "--codex-native" in command] == [
+            "j-cli _hooks pair-drift-guard-post --platform codex --codex-native"
+        ]
 
     def test_idempotent(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
         runner = CliRunner()
-        _invoke(runner, ["--local"])
-        _invoke(runner, ["--local"])
-        settings = _read_json(tmp_path / ".codex" / "hooks.json")
-        assert _count_hooks(settings) == 4
+        target = tmp_path / ".codex" / "hooks.json"
+        assert _invoke(runner, ["--local"]).exit_code == 0
+        existing = _read_json(target)
+        entries = existing["hooks"]["PostToolUse"][0]["hooks"]
+        legacy_command = "j-cli _hooks pair-drift-guard-post --platform codex"
+        entries[0]["command"] = legacy_command
+        user_hook = {"type": "command", "command": "my-custom-hook"}
+        entries.append(user_hook)
+        target.write_text(json.dumps(existing), encoding="utf-8")
+
+        assert _invoke(runner, ["--local"]).exit_code == 0
+        upgraded = _read_json(target)
+        post = upgraded["hooks"]["PostToolUse"][0]["hooks"]
+        assert [entry["command"] for entry in post] == [
+            f"{legacy_command} --codex-native",
+            user_hook["command"],
+        ]
+        assert _count_hooks(upgraded) == 5
+        assert _invoke(runner, ["--local"]).exit_code == 0
+        assert _read_json(target) == upgraded
 
     def test_defaults_enabled_without_config(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)

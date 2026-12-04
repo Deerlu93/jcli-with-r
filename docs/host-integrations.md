@@ -51,6 +51,9 @@ j-cli setup codex --project --remove
 Codex hooks are enabled by default; `[features] hooks = false` disables them (`codex_hooks` is a deprecated alias). Review new or changed project hooks with `/hooks` before they run. Setup installs hooks, not the skill; put the skill folder in `.agents/skills/j-cli/` for project discovery. See [Codex hooks docs](https://developers.openai.com/codex/hooks).
 
 The install command is idempotent — re-running updates hooks in place without duplicating them. `--remove` prunes only j-cli managed entries, preserving any unrelated user hooks.
+For an existing installation, rerun `setup codex` at the original scope to
+enable model-visible synchronization diagnostics, then review the updated
+post hook with `/hooks`. See [hook exit codes](hook-exit-codes.md).
 
 **What gets installed (4 hooks):**
 
@@ -68,7 +71,9 @@ The install command is idempotent — re-running updates hooks in place without 
 Install the self-contained native TypeScript adapter for DeepSeek Harness (DSH).
 The adapter is packaged inside `jupyter-jcli`, has no official DSH hook-bridge
 dependency, and invokes the installed `j-cli` guards through DSH's native shell
-injection. It does not require `tsc`, `tsx`, npm, or a separate Node project.
+service (`resolve`, `execute`, and the execution handle's `result`). The
+post-edit guard runs when `edit` or `write` succeeds. It does not require `tsc`,
+`tsx`, npm, or a separate Node project.
 Workspace installation still requires `dsh-workspace-overlay` to mount
 `.dsh/cordis.yml`.
 

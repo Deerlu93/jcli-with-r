@@ -10,6 +10,7 @@ import json
 import re
 import sys
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import TypeVar
 
@@ -21,12 +22,14 @@ from jupyter_jcli.cli import CliContext, pass_ctx
 from .debug import HookDebugLogger, read_hook_stdin
 from .decision import (
     HookDecision,
+    HookExitCode,
     HookOutcome,
     PostToolUseContext,
     PreToolUseDecision,
     PreToolUseOutcome,
 )
 from .pair_drift import (
+    PostDriftNotice,
     _merge_post_contexts,
     _run_post_drift_check,
     _run_pre_drift_check,
@@ -86,7 +89,8 @@ def _run_guard(
     log_dir: Path,
     *,
     extract: Callable[[dict], _T],
-    handle: Callable[[_T, HookDebugLogger], HookOutcome | None],
+    handle: Callable[[_T, HookDebugLogger], HookOutcome | PostDriftNotice | None],
+    codex_native: bool = False,
 ) -> None:
     """Run one hook handler with shared stdin/logging/exit plumbing.
 
@@ -100,7 +104,7 @@ def _run_guard(
                 raise TypeError("hook payload must be a JSON object")
         except (json.JSONDecodeError, TypeError, ValueError) as exc:
             log.record_exception(exc)
-            outcome = HookOutcome.failure(f"malformed hook payload: {exc}")
+            result = HookOutcome.failure(f"malformed hook payload: {exc}")
         else:
             try:
                 tool_input = payload.get("tool_input")
@@ -133,17 +137,25 @@ def _run_guard(
                 value = extract(payload)
             except (AttributeError, TypeError, ValueError) as exc:
                 log.record_exception(exc)
-                outcome = HookOutcome.failure(f"malformed hook payload: {exc}")
+                result = HookOutcome.failure(f"malformed hook payload: {exc}")
             else:
                 try:
-                    outcome = handle(value, log) or HookOutcome.success()
+                    result = handle(value, log) or HookOutcome.success()
                 except Exception as exc:  # noqa: BLE001
                     log.record_exception(exc)
-                    outcome = HookOutcome.failure(str(exc) or type(exc).__name__)
+                    result = HookOutcome.failure(str(exc) or type(exc).__name__)
 
+        if isinstance(result, PostDriftNotice):
+            _emit_decision(PostToolUseContext(result.context), logger=log)
+            outcome = result.outcome
+            # Codex reads structured PostToolUse output only on exit 0.
+            exit_code = HookExitCode.OK if codex_native else outcome.code
+        else:
+            outcome = result
+            exit_code = outcome.code
         if outcome.diagnostic:
             print(f"{hook_name}: {outcome.diagnostic}", file=sys.stderr)
-        raise SystemExit(int(outcome.code))
+        raise SystemExit(int(exit_code))
 
 
 def _check_exec_guard(sc) -> str | None:
@@ -537,6 +549,7 @@ def _deny_notebook_edit(tool_name: str, log: HookDebugLogger) -> HookOutcome:
 
 @hooks.command("pair-drift-guard-post")
 @_platform_option()
+@click.option("--codex-native", is_flag=True, hidden=True)
 @click.option(
     "--debug",
     "debug",
@@ -545,15 +558,20 @@ def _deny_notebook_edit(tool_name: str, log: HookDebugLogger) -> HookOutcome:
     help="Log stdin/stdout/stderr to /tmp/jcli-{uid}/pair-drift-guard-post-{ts}.log.",
 )
 @pass_ctx
-def pair_drift_guard_post(ctx: CliContext, platform: HookPlatform, debug: bool) -> None:
+def pair_drift_guard_post(
+    ctx: CliContext, platform: HookPlatform, debug: bool, codex_native: bool
+) -> None:
     """PostToolUse hook: auto-sync py/ipynb pair after agent's own edit."""
+    if codex_native and platform != HookPlatform.CODEX:
+        raise click.UsageError("--codex-native requires --platform codex")
     if platform == HookPlatform.CODEX:
         _run_guard(
             "pair-drift-guard-post",
             debug,
             ctx.config.debug_log_dir,
             extract=_extract_file_paths_codex,
-            handle=_sync_drift_post_multi,
+            handle=partial(_sync_drift_post_multi, report_file_errors=codex_native),
+            codex_native=codex_native,
         )
     elif platform == HookPlatform.DSH:
         _run_guard(
@@ -573,55 +591,55 @@ def pair_drift_guard_post(ctx: CliContext, platform: HookPlatform, debug: bool) 
         )
 
 
-def _sync_drift_post_single(file_path: str, log: HookDebugLogger) -> HookOutcome:
+def _sync_drift_post_single(
+    file_path: str, log: HookDebugLogger
+) -> PostDriftNotice | None:
     """Claude Code: auto-sync the pair after one edited file."""
     if not file_path:
-        return HookOutcome.success()
+        return None
 
     path = Path(file_path)
 
     if path.suffix == ".ipynb" or not path.exists():
-        return HookOutcome.success()
+        return None
 
-    notice = _run_post_drift_check(path, log)
-    if notice is None:
-        return HookOutcome.success()
-    _emit_decision(PostToolUseContext(notice.context), logger=log)
-    return notice.outcome
+    return _run_post_drift_check(path, log)
 
 
-def _sync_drift_post_multi(file_paths: list[str], log: HookDebugLogger) -> HookOutcome:
+def _sync_drift_post_multi(
+    file_paths: list[str], log: HookDebugLogger, *, report_file_errors: bool
+) -> PostDriftNotice | HookOutcome:
     """Codex: auto-sync the pair for every apply_patch file."""
-    if not file_paths:
-        return HookOutcome.success()
-
     contexts: list[str] = []
     diagnostics: list[str] = []
 
     for file_path in file_paths:
         path = Path(file_path)
 
-        if path.suffix == ".ipynb" or not path.exists():
-            continue
-
         try:
+            if path.suffix == ".ipynb" or not path.exists():
+                continue
             notice = _run_post_drift_check(path, log)
         except Exception as exc:  # noqa: BLE001
             log.record_exception(exc)
-            diagnostics.append(f"{path.name}: {exc}")
+            detail = str(exc) or type(exc).__name__
+            diagnostics.append(f"{path.name}: {detail}")
+            if report_file_errors:
+                contexts.append(f"Pair synchronization failed for `{path}`: {detail}")
             continue
         if notice is not None:
             contexts.append(notice.context)
             if notice.outcome.diagnostic:
                 diagnostics.append(notice.outcome.diagnostic)
 
+    outcome = (
+        HookOutcome.failure("; ".join(diagnostics))
+        if diagnostics
+        else HookOutcome.success()
+    )
     if contexts:
-        merged = _merge_post_contexts(contexts)
-        _emit_decision(PostToolUseContext(merged), logger=log)
-
-    if diagnostics:
-        return HookOutcome.failure("; ".join(diagnostics))
-    return HookOutcome.success()
+        return PostDriftNotice(_merge_post_contexts(contexts), outcome)
+    return outcome
 
 
 # ---------------------------------------------------------------------------

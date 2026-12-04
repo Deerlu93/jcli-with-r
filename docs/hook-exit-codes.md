@@ -16,6 +16,12 @@ and emits `additionalContext` when a context payload is available. Consumers
 must preserve the completed tool result and append that diagnostic instead of
 pretending that the edit was rolled back.
 
+The post hook installed by `setup codex` uses `--codex-native`. Codex reads
+`PostToolUse` context on exit `0`, so the native command returns `0` when it
+delivers a synchronization failure as `additionalContext`. It still logs the
+diagnostic to stderr. Malformed inputs and failures without a post-edit context
+return `1`. See the [Codex post-hook implementation](https://github.com/openai/codex/blob/rust-v0.170.0/codex-rs/hooks/src/events/post_tool_use.rs#L178-L273).
+
 `pair-drift-guard-pre`, `notebook-exec-guard`, `python-run-guard`, and
 `notebook-edit-guard` return `2` only after emitting an explicit deny decision.
 Malformed or operationally failed pre hooks return `1`; consumers should expose

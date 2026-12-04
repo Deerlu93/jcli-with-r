@@ -89,7 +89,12 @@ def _extract_file_paths_codex(payload: dict) -> list[str]:
         patch_text = cmd[1] if len(cmd) > 1 else ""
     else:
         patch_text = cmd if isinstance(cmd, str) else ""
-    return _parse_codex_apply_patch_file_paths(patch_text)
+    paths = _parse_codex_apply_patch_file_paths(patch_text)
+    cwd = payload.get("cwd")
+    if not cwd:
+        return paths
+    base = Path(cwd)
+    return [str(base / path) for path in paths if path]
 
 
 def _parse_codex_apply_patch_file_paths(patch_text: str) -> list[str]:

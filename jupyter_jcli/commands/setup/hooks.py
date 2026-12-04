@@ -354,6 +354,8 @@ def _merge_hook(settings: dict, block_desc: dict, platform: str) -> None:
         "codex": " --platform codex",
         "dsh": " --platform dsh",
     }.get(platform, "")
+    if platform == "codex" and current_val == "pair-drift-guard-post":
+        platform_flag += " --codex-native"
     current_entry = {
         **current_entry,
         "command": current_entry["command"].replace("{platform_flag}", platform_flag),

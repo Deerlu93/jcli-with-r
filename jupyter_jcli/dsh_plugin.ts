@@ -28,7 +28,7 @@ type UserMessage = {
   id: string
   role: 'user'
   content: ContentBlock[]
-  source: { kind: 'plugin'; plugin: string }
+  source: { kind: 'jcli-dsh' }
 }
 
 type Session = {
@@ -48,6 +48,8 @@ type ToolExecution = {
   agent?: Agent
   signal: AbortSignal
 }
+
+type ToolExecutionResult = { isError: boolean }
 
 type PreToolDecision =
   | { kind: 'allow' }
@@ -87,7 +89,7 @@ type ShellRunResult = {
 type ShellExecutor = {
   sandboxMode?: string
   resolve(request: ShellRequest): unknown
-  run(spec: unknown): Promise<ShellRunResult>
+  execute(spec: unknown): Promise<{ result(): Promise<ShellRunResult> }>
 }
 
 type Logger = {
@@ -243,7 +245,7 @@ function makeContext(text: string): UserMessage {
     id: randomUUID(),
     role: 'user',
     content: [{ type: 'text', text }],
-    source: { kind: 'plugin', plugin: name },
+    source: { kind: name },
   }
 }
 
@@ -307,7 +309,8 @@ async function runGuard(
   try {
     throwIfAborted(exec.signal)
     const request = requestFor(ctx, exec, config, guard, event)
-    result = await ctx.shell.run(ctx.shell.resolve(request))
+    const execution = await ctx.shell.execute(ctx.shell.resolve(request))
+    result = await execution.result()
     if (result?.aborted) throw abortError()
     throwIfAborted(exec.signal)
   } catch (error: unknown) {
@@ -389,10 +392,11 @@ export function apply(ctx: Context, config?: Config): void {
 
   ctx.on('tools/post-execute', async (
     exec: ToolExecution,
-    _result: unknown,
+    result: ToolExecutionResult,
     next: () => Promise<PostToolDecision>,
   ): Promise<PostToolDecision> => {
     if (exec.name !== 'edit' && exec.name !== 'write') return next()
+    if (result.isError) return next()
 
     const outcome = await runGuard(ctx, exec, normalized, GUARDS.pairPost, 'PostToolUse', false)
     throwIfAborted(exec.signal)

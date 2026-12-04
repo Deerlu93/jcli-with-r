@@ -101,6 +101,21 @@ def test_native_resource_is_copied_with_generated_metadata(tmp_path):
     assert stat.S_IMODE(plugin.stat().st_mode) == 0o644
 
 
+def test_reinstall_replaces_a_managed_adapter_without_duplicating_the_row(tmp_path):
+    _require_resource()
+    runner = CliRunner()
+    assert _invoke(runner, ["--project"]).exit_code == 0
+    config, plugin = _workspace_paths(tmp_path)
+    installed_config = config.read_bytes()
+    installed_plugin = plugin.read_bytes()
+    plugin.write_text(f"{_PLUGIN_MARKER}\n// previous installed adapter\n", encoding="utf-8")
+
+    assert _invoke(runner, ["--project"]).exit_code == 0
+    assert _invoke(runner, ["--project"]).exit_code == 0
+    assert config.read_bytes() == installed_config
+    assert plugin.read_bytes() == installed_plugin
+
+
 def test_damaged_resource_header_fails_before_creating_any_file(monkeypatch, tmp_path):
     class DamagedResource:
         def joinpath(self, _name):

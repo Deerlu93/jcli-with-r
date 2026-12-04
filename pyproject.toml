@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "jupyter-jcli"
-version = "0.11.2"
+version = "0.11.3"
 description = "Operate Python and R notebooks, kernels and project-local environment bindings from the command line"
 requires-python = ">=3.10"
 license = "MIT"

@@ -14,6 +14,7 @@ from jupyter_jcli.commands.hooks.pair_drift import PostDriftNotice
 from jupyter_jcli.commands.hooks.payload import (
     _parse_codex_apply_patch_file_paths,
 )
+from tests.helpers import make_ipynb_text, make_py_text
 
 
 def _success_notice(context: str) -> PostDriftNotice:
@@ -300,11 +301,14 @@ class TestCodexMultiFilePreMerge:
 
     def test_ipynb_and_py_drift_merged_deny(self, tmp_path, monkeypatch):
         """Mix of .ipynb denial and .py drift denial → single merged DENY."""
-        monkeypatch.chdir(tmp_path)
+        hook_cwd = tmp_path / "hook-cwd"
+        hook_cwd.mkdir()
+        monkeypatch.chdir(hook_cwd)
         # Create .py file so path.exists() passes, mock the drift check
         (tmp_path / "foo.py").write_text("# %%\nprint('hello')\n", encoding="utf-8")
 
         def fake_pre_drift_check(path, logger=None):
+            assert path == tmp_path / "foo.py"
             return "Pre-existing drift detected for `foo.py` — resolve before editing."
 
         monkeypatch.setattr(
@@ -461,11 +465,11 @@ class TestCodexMultiFilePostMerge:
         def fake_post_drift_check(path, logger=None):
             call_count[0] += 1
             # Return different messages per file
-            if "a" in str(path):
+            if path.name == "a.py":
                 return _success_notice(
                     "Auto-synced your edit in `a.py` to `a.ipynb`. Pair is now in sync."
                 )
-            if "b" in str(path):
+            if path.name == "b.py":
                 return _success_notice(
                     "Auto-synced your edit in `b.py` to `b.ipynb`. Pair is now in sync."
                 )
@@ -608,3 +612,66 @@ class TestCodexMultiFilePostMerge:
         )
         assert result.exit_code == 0
         assert result.stdout.strip() == ""
+
+    def test_native_post_reports_renamed_pair_conflict_from_tool_cwd(
+        self, tmp_path, monkeypatch
+    ):
+        workspace = tmp_path / "workspace"
+        workspace.mkdir()
+        monkeypatch.chdir(tmp_path)
+        py = workspace / "book.py"
+        notebook = workspace / "book.ipynb"
+        py.write_text(make_py_text("x = 10"), encoding="utf-8")
+        notebook.write_text(make_ipynb_text("x = 99"), encoding="utf-8")
+        monkeypatch.setattr(
+            "jupyter_jcli.diff.drift._get_git_base_text_strict",
+            lambda path: make_py_text("x = 1") if path == py else None,
+        )
+        payload = json.dumps(
+            {
+                "tool_name": "apply_patch",
+                "cwd": str(workspace),
+                "tool_input": {
+                    "command": "*** Update File: old.py\n*** Move to: book.py\n"
+                },
+            }
+        )
+        runner = CliRunner()
+        args = ["_hooks", "pair-drift-guard-post", "--platform", "codex"]
+        generic = runner.invoke(main, args, input=payload)
+        native = runner.invoke(main, [*args, "--codex-native"], input=payload)
+
+        assert generic.exit_code == 1
+        assert native.exit_code == 0
+        assert native.stdout == generic.stdout
+        assert native.stderr == generic.stderr
+        output = json.loads(native.stdout)["hookSpecificOutput"]
+        assert output["hookEventName"] == "PostToolUse"
+        assert "both changed cell(s)" in output["additionalContext"]
+        assert "book.py" in output["additionalContext"]
+        assert "x = 99" in notebook.read_text(encoding="utf-8")
+
+    def test_native_post_reports_file_errors_but_rejects_malformed_input(
+        self, tmp_path
+    ):
+        (tmp_path / "book.py").write_bytes(b"\xff")
+        (tmp_path / "book.ipynb").write_text(make_ipynb_text("x = 1"), encoding="utf-8")
+        args = ["_hooks", "pair-drift-guard-post", "--platform", "codex"]
+        payload = json.dumps(
+            {
+                "tool_name": "apply_patch",
+                "cwd": str(tmp_path),
+                "tool_input": {"command": "*** Update File: book.py\n"},
+            }
+        )
+        runner = CliRunner()
+        native_args = [*args, "--codex-native"]
+        failed_sync = runner.invoke(main, native_args, input=payload)
+        invalid_payload = runner.invoke(main, native_args, input="{")
+
+        assert failed_sync.exit_code == 0
+        context = json.loads(failed_sync.stdout)["hookSpecificOutput"]["additionalContext"]
+        assert "non-UTF-8" in context
+        assert "non-UTF-8" in failed_sync.stderr
+        assert invalid_payload.exit_code == 1
+        assert invalid_payload.stdout == ""

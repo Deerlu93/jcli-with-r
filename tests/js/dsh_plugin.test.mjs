@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -42,7 +42,7 @@ function makeAgent(cwd = '/session/cwd', id = 'session-1') {
   }
 }
 
-function harness({ results = [], shellMode, policy, config, shellRun, get } = {}) {
+function harness({ results = [], shellMode, policy, config, shellResult, get } = {}) {
   const listeners = new Map()
   const calls = []
   const logs = []
@@ -53,11 +53,15 @@ function harness({ results = [], shellMode, policy, config, shellRun, get } = {}
       calls.push(request)
       return request
     },
-    async run(spec) {
-      if (shellRun) return shellRun(spec)
-      const next = results[index++]
-      if (next instanceof Error) throw next
-      return next ?? result()
+    async execute(spec) {
+      return {
+        async result() {
+          if (shellResult) return shellResult(spec)
+          const next = results[index++]
+          if (next instanceof Error) throw next
+          return next ?? result()
+        },
+      }
     },
   }
   const ctx = {
@@ -91,7 +95,7 @@ function context(plugin = 'downstream', text = 'downstream') {
     id: `${plugin}-id`,
     role: 'user',
     content: [{ type: 'text', text }],
-    source: { kind: 'plugin', plugin },
+    source: { kind: plugin },
   }
 }
 
@@ -236,6 +240,7 @@ test('pre failures fail open, log, inject bounded diagnostics, and continue guar
   assert.equal(nextCalls, 1)
   assert.equal(h.calls.length, 2)
   assert.equal(agent.injected.length, 1)
+  assert.deepEqual(agent.injected[0].source, { kind: 'jcli-dsh' })
   assert.equal(textOf(agent.injected[0]).length <= 80, true)
   assert.match(textOf(agent.injected[0]), /exit code 1/)
   assert.match(h.logs[0], /exit code 1/)
@@ -265,6 +270,14 @@ test('cancellation from the shell is propagated and does not call next', async (
   assert.equal(nextCalls, 0)
 })
 
+test('a shell timeout reports the failure and lets the edit continue', async () => {
+  const agent = makeAgent()
+  const h = harness({ results: [result(null, '', 'deadline exceeded', { timedOut: true })] })
+  const decision = await h.pre(exec('edit', { file_path: 'x.R' }, { agent }), async () => ({ kind: 'allow' }))
+  assert.deepEqual(decision, { kind: 'allow' })
+  assert.match(textOf(agent.injected[0]), /deadline exceeded/)
+})
+
 test('post success prepends context while preserving downstream block, feedback, and contexts', async () => {
   const h = harness({ results: [result(0, JSON.stringify({ hookSpecificOutput: {
     additionalContext: 'pair synced',
@@ -284,7 +297,15 @@ test('post success prepends context while preserving downstream block, feedback,
   assert.equal(decision.additionalContexts.length, 2)
   assert.equal(textOf(decision.additionalContexts[0]), 'pair synced')
   assert.deepEqual(decision.additionalContexts[1], downstream.additionalContexts[0])
-  assert.deepEqual(decision.additionalContexts[0].source, { kind: 'plugin', plugin: 'jcli-dsh' })
+  assert.deepEqual(decision.additionalContexts[0].source, { kind: 'jcli-dsh' })
+})
+
+test('a failed edit delegates the original result without running pair sync', async () => {
+  const h = harness()
+  const downstream = { kind: 'accept', content: [{ type: 'text', text: 'edit failed' }] }
+  const decision = await h.post(exec('edit', { file_path: 'x.R' }), { isError: true }, async () => downstream)
+  assert.equal(decision, downstream)
+  assert.equal(h.calls.length, 0)
 })
 
 test('post failures never block and prepend bounded real process diagnostics', async () => {
@@ -298,7 +319,7 @@ test('post failures never block and prepend bounded real process diagnostics', a
     value: { ok: true },
     additionalContexts: [context('downstream')],
   }
-  const decision = await h.post(exec('write', { file_path: 'x.py', content: 'x' }), {}, async () => {
+  const decision = await h.post(exec('write', { file_path: 'x.py', content: 'x' }), { isError: false }, async () => {
     nextCalls++
     return downstream
   })
@@ -314,22 +335,22 @@ test('post failures never block and prepend bounded real process diagnostics', a
 test('post guard exceptions still delegate downstream', async () => {
   const h = harness({ results: [new Error('post executor failure')] })
   const downstream = { kind: 'accept', content: [{ type: 'text', text: 'tool result' }] }
-  const decision = await h.post(exec('edit', { file_path: 'x.py' }), {}, async () => downstream)
+  const decision = await h.post(exec('edit', { file_path: 'x.py' }), { isError: false }, async () => downstream)
   assert.equal(decision.kind, 'accept')
   assert.deepEqual(decision.content, downstream.content)
   assert.equal(decision.additionalContexts.length, 1)
   assert.match(textOf(decision.additionalContexts[0]), /post executor failure/)
 })
 
-test('real POSIX shell validates executable quoting for spaces, apostrophes, and metacharacters', async () => {
+test('real POSIX shell validates executable quoting for spaces, apostrophes, and metacharacters', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'jcli dsh '))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
   const executable = join(root, "fake j-cli's [test]")
   writeFileSync(executable, '#!/bin/sh\ncat >/dev/null\nprintf "{}"\n', 'utf8')
   chmodSync(executable, 0o755)
-  const shell = {
-    sandboxMode: undefined,
-    resolve(request) { return request },
-    async run(spec) {
+  const h = harness({
+    config: { executable },
+    shellResult(spec) {
       const child = spawnSync('/bin/bash', ['-c', spec.command], {
         cwd: root,
         input: spec.stdin,
@@ -339,8 +360,7 @@ test('real POSIX shell validates executable quoting for spaces, apostrophes, and
         signal: child.signal,
       })
     },
-  }
-  const h = harness({ shellRun: spec => shell.run(spec), config: { executable } })
+  })
   const decision = await h.pre(exec('write', { file_path: 'x.py', content: 'x' }), async () => ({ kind: 'allow' }))
   assert.deepEqual(decision, { kind: 'allow' })
   assert.equal(h.calls.length, 1)
